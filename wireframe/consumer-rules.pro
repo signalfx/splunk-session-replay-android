@@ -29,6 +29,21 @@
     final androidx.recyclerview.widget.RecyclerView$State mState;
 }
 
+# StretchTracker
+-keepclassmembers class androidx.recyclerview.widget.RecyclerView {
+    android.widget.EdgeEffect mLeftGlow;
+    android.widget.EdgeEffect mTopGlow;
+    android.widget.EdgeEffect mRightGlow;
+    android.widget.EdgeEffect mBottomGlow;
+}
+
+-keepnames class androidx.core.widget.NestedScrollView
+
+-keepclassmembers class androidx.core.widget.NestedScrollView {
+    android.widget.EdgeEffect mEdgeGlowTop;
+    android.widget.EdgeEffect mEdgeGlowBottom;
+}
+
 # DrawerLayoutDescriptor
 -keepnames class androidx.drawerlayout.widget.DrawerLayout
 
@@ -228,6 +243,10 @@
     private final android.widget.EdgeEffect bottomEffect;
     private final android.widget.EdgeEffect leftEffect;
     private final android.widget.EdgeEffect rightEffect;
+    private final android.widget.EdgeEffect topEffectNegation;
+    private final android.widget.EdgeEffect bottomEffectNegation;
+    private final android.widget.EdgeEffect leftEffectNegation;
+    private final android.widget.EdgeEffect rightEffectNegation;
 }
 
 -keepclassmembers class androidx.compose.ui.node.MutableVectorWithMutationTracking {

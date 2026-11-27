@@ -17,7 +17,7 @@ android {
         versionCode = Configurations.sdkVersionCode
         versionName = Configurations.sdkVersionName
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "com.splunk.android.sr.testapp.SessionReplayTestRunner"
     }
 
     signingConfigs {

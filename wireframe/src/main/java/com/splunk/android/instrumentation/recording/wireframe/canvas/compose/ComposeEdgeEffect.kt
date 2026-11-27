@@ -31,6 +31,9 @@ internal class ComposeEdgeEffect(
     private val effect: EdgeEffect
 ) : EdgeEffect(context) {
 
+    val isRunning: Boolean
+        get() = !effect.isFinished
+
     override fun setSize(width: Int, height: Int) {
         effect.setSize(width, height)
     }

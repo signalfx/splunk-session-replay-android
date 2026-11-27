@@ -21,6 +21,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Point
+import android.graphics.Rect
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.StrictMode
@@ -178,7 +179,7 @@ class SystemBarsRecordingTest {
                 else -> Reference.Device(device)
             }
 
-            Checker(case, recorded, reference, bars, stripes).check()
+            Checker(case, recorded, reference, bars, stripes, SessionReplayTestRunner.readPreviewBounds(instrumentation)).check()
         } finally {
             scenario.close()
         }
@@ -346,12 +347,16 @@ class SystemBarsRecordingTest {
         }
     }
 
+    /**
+     * @param previews bounds of the debugger previews, which are visible on the device, but not in the recording.
+     */
     private class Checker(
         private val case: SystemBarsCase,
         private val recorded: Bitmap,
         private val reference: Reference,
         private val bars: Insets,
-        private val stripes: Point?
+        private val stripes: Point?,
+        private val previews: List<Rect>
     ) {
 
         private val width = recorded.width
@@ -397,6 +402,9 @@ class SystemBarsRecordingTest {
         }
 
         private fun expect(description: String, point: Pair<Int, Int>, expected: Int) {
+            if (previews.any { it.contains(point.first, point.second) })
+                return
+
             val actual = recorded.getPixel(point.first, point.second)
 
             if (!isSimilar(actual, expected))

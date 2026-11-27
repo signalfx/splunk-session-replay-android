@@ -13,6 +13,8 @@
 	<string name="menu_screenshot_masks">Toggle masks</string>
 	<string name="menu_screenshot_dim_dialog">Dim dialog -> Activity</string>
 	<string name="menu_screenshot_system_bars">System bars</string>
+	<string name="menu_screenshot_stretch">Stretch overscroll</string>
+	<string name="stretch_animators_disabled">Animations are disabled (Animator duration scale in Developer options), so the stretch overscroll is not drawn.</string>
 	<string name="menu_screenshot_fragment_animation_title">Fragment animation</string>
 	<string name="menu_screenshot_fragment_animation_none">None</string>
 	<string name="menu_screenshot_fragment_animation_fade">Fade</string>

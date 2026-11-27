@@ -36,6 +36,7 @@ import com.splunk.android.instrumentation.recording.wireframe.extension.isDrawDe
 import com.splunk.android.instrumentation.recording.wireframe.extension.rect
 import com.splunk.android.instrumentation.recording.wireframe.model.Wireframe
 import com.splunk.android.instrumentation.recording.wireframe.stats.WireframeStats
+import com.splunk.android.instrumentation.recording.wireframe.stretch.StretchTracker
 import com.splunk.rum.common.utils.Lock
 import com.splunk.rum.common.utils.adapters.ActivityLifecycleCallbacksAdapter
 import java.lang.ref.WeakReference
@@ -86,6 +87,8 @@ object FrameCapturer {
             isModeSet = true
             field = value
 
+            StretchTracker.isEnabled = value == Mode.WIREFRAME_SCREENSHOT
+
             val rect = frameHolder.getLastWireframeFrame()?.rect ?: getDisplayRect()
             val time = System.currentTimeMillis()
 
@@ -133,6 +136,11 @@ object FrameCapturer {
 
         frameRateManager.listener = frameRateManagerListener
         frameRateManager.attach(application)
+
+        StretchTracker.onStretchFinished = { rootView ->
+            if (mode == Mode.WIREFRAME_SCREENSHOT)
+                frameRateManager.requestNewFrame(rootView)
+        }
     }
 
     fun requestNewFrame(view: View? = null) {

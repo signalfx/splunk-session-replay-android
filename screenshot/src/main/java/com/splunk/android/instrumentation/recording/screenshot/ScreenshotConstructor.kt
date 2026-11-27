@@ -27,7 +27,9 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
 import androidx.annotation.RequiresApi
+import com.splunk.rum.common.logger.Logger
 import com.splunk.rum.common.utils.dpToPxF
+import com.splunk.rum.common.utils.extensions.anyFast
 import com.splunk.rum.common.utils.extensions.barrier
 import com.splunk.rum.common.utils.extensions.copyOrNull
 import com.splunk.rum.common.utils.extensions.forEachFast
@@ -63,6 +65,7 @@ import com.splunk.android.instrumentation.recording.wireframe.extension.forEachV
 import com.splunk.android.instrumentation.recording.wireframe.extension.systemBars
 import com.splunk.android.instrumentation.recording.wireframe.extension.waitToFinish
 import com.splunk.android.instrumentation.recording.wireframe.model.Wireframe
+import com.splunk.android.instrumentation.recording.wireframe.stretch.StretchTracker
 import java.lang.ref.WeakReference
 import java.util.LinkedList
 import java.util.concurrent.Executors
@@ -96,6 +99,7 @@ class ScreenshotConstructor(private val listener: Listener) {
 
     private var lastFrameBitmap: Bitmap? = null
     private var isContentChanged = false
+    private var isScreenshotSkipped = false
 
     var screenMasks: List<Rect>? = null
 
@@ -239,7 +243,7 @@ class ScreenshotConstructor(private val listener: Listener) {
     private fun processCloseFrame(frame: Wireframe.Frame): Screenshot? {
         val lastFrameBitmap = lastFrameBitmap
 
-        if (!isContentChanged && lastFrameBitmap != null)
+        if (!isContentChanged && !isScreenshotSkipped && lastFrameBitmap != null)
             return null
 
         val firstScene = frame.scenes.first()
@@ -254,6 +258,27 @@ class ScreenshotConstructor(private val listener: Listener) {
         if (sceneWidth <= 0 || sceneHeight <= 0 || sceneWidth.toLong() * sceneHeight > Int.MAX_VALUE / BYTES_PER_PIXEL)
             return null
 
+        val preFrame = listener.onRequestPreFrame() ?: return null
+        val midFrame = listener.onRequestMidFrame() ?: return null
+
+        val viewHolderPairs = viewHolders.mapNotNull { item -> item.view?.let { it to item } } // TODO a lot of temp object creation
+        val viewHolders = viewHolderPairs.sortedItemsByDecorViews()
+
+        val stretchSnapshots = viewHolderPairs.mapNotNull { (view, viewHolder) -> if (viewHolder.isUpdated) StretchTracker.takeSnapshot(view) else null }
+
+        if (stretchSnapshots.anyFast { !it.isStretchFree })
+            return skipScreenshot("stretch effect is running")
+
+        viewHolders.forEach { viewHolder, view ->
+            if (viewHolder.isUpdated)
+                copyViews(viewHolder, view)
+        }
+
+        if (stretchSnapshots.anyFast { !it.isStillStretchFree() })
+            return skipScreenshot("stretch effect started during copy")
+
+        val postFrame = listener.onRequestPostFrame() ?: return null
+
         val bitmap = if (lastFrameBitmap == null || lastFrameBitmap.width != sceneWidth || lastFrameBitmap.height != sceneHeight) {
             if (lastFrameBitmap != null)
                 BitmapCache.release(lastFrameBitmap)
@@ -263,19 +288,6 @@ class ScreenshotConstructor(private val listener: Listener) {
             lastFrameBitmap.eraseColor(Color.BLACK)
             lastFrameBitmap
         }
-
-        val preFrame = listener.onRequestPreFrame() ?: return null
-        val midFrame = listener.onRequestMidFrame() ?: return null
-
-        val viewHolderPairs = viewHolders.mapNotNull { item -> item.view?.let { it to item } } // TODO a lot of temp object creation
-        val viewHolders = viewHolderPairs.sortedItemsByDecorViews()
-
-        viewHolders.forEach { viewHolder, view ->
-            if (viewHolder.isUpdated)
-                copyViews(viewHolder, view)
-        }
-
-        val postFrame = listener.onRequestPostFrame() ?: return null
 
         viewHolders.forEach { viewHolder, view ->
             if (viewHolder.isUpdated) {
@@ -290,9 +302,16 @@ class ScreenshotConstructor(private val listener: Listener) {
         drawMasks(bitmap)
 
         this.lastFrameBitmap = bitmap
+        isScreenshotSkipped = false
 
         val bitmapCopy = bitmap.copyOrNull() ?: return null
         return Screenshot(firstScene.time, bitmapCopy)
+    }
+
+    private fun skipScreenshot(reason: String): Screenshot? {
+        Logger.d(TAG, "processCloseFrame(): screenshot skipped, $reason")
+        isScreenshotSkipped = true
+        return null
     }
 
     private inline fun MutableList<ViewHolder.Root>.forEach(crossinline consumer: (ViewHolder.Root, View) -> Unit) {
@@ -634,6 +653,7 @@ class ScreenshotConstructor(private val listener: Listener) {
         private val DEBUG_BONE_SIZE = dpToPxF(2f)
         private const val BYTES_PER_PIXEL = 4
         private const val SHADOW_ALPHA = 0x48
+        private const val TAG = "ScreenshotConstructor"
 
         var isDebugModeEnabled = false
     }

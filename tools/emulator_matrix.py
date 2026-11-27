@@ -23,6 +23,9 @@ ADB = SDK / "platform-tools/adb"
 BOOT_TIMEOUT_S = 420
 SHUTDOWN_TIMEOUT_S = 60
 
+# Settings are stored in the user data of the AVD, so they are restored after the tests. Disabled animators disable EdgeEffect too.
+ANIMATION_SCALES = ("window_animation_scale", "transition_animation_scale", "animator_duration_scale")
+
 def adb(*arguments, timeout=60):
     return subprocess.run([str(ADB), *arguments], capture_output=True, text=True, timeout=timeout)
 
@@ -46,13 +49,32 @@ def boot(avd, log_file):
 
         if adb("shell", "getprop", "sys.boot_completed").stdout.strip() == "1":
             adb("shell", "input", "keyevent", "82")
-            for scale in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
-                adb("shell", "settings", "put", "global", scale, "0")
             return process, None
 
         time.sleep(5)
 
     return process, f"the emulator did not boot within {BOOT_TIMEOUT_S}s"
+
+def disable_animations():
+    original = {scale: adb("shell", "settings", "get", "global", scale).stdout.strip() for scale in ANIMATION_SCALES}
+
+    for scale in ANIMATION_SCALES:
+        adb("shell", "settings", "put", "global", scale, "0")
+
+    return original
+
+def restore_animations(original):
+    for scale, value in original.items():
+        if value in ("", "null"):
+            # WindowManager keeps its current value when the setting is deleted, so the default is put first
+            adb("shell", "settings", "put", "global", scale, "1")
+            adb("shell", "settings", "delete", "global", scale)
+        else:
+            adb("shell", "settings", "put", "global", scale, value)
+
+    # Settings are written to the disk with a delay and the emulator is killed without a shutdown
+    time.sleep(3)
+    adb("shell", "sync")
 
 def shutdown(process):
     adb("emu", "kill")
@@ -74,6 +96,7 @@ def test(avd):
         return "BOOT FAIL", error
 
     api_level = adb("shell", "getprop", "ro.build.version.sdk").stdout.strip()
+    original_scales = disable_animations()
 
     try:
         log_file = LOGS / f"{avd}-test.log"
@@ -94,6 +117,7 @@ def test(avd):
 
         return f"FAIL (API {api_level})", "; ".join(failures[:2])
     finally:
+        restore_animations(original_scales)
         shutdown(process)
 
 def main():

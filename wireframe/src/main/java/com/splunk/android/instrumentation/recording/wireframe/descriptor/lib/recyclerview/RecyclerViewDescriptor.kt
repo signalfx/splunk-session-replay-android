@@ -17,6 +17,7 @@ limitations under the License.
 package com.splunk.android.instrumentation.recording.wireframe.descriptor.lib.recyclerview
 
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.view.View
 import androidx.recyclerview.widget.RecyclerView
 import com.splunk.rum.common.logger.Logger
@@ -25,6 +26,9 @@ import com.splunk.rum.common.utils.reflector.Reflector
 import com.splunk.android.instrumentation.recording.wireframe.canvas.SkeletonCanvas
 import com.splunk.android.instrumentation.recording.wireframe.descriptor.ViewGroupDescriptor
 import com.splunk.android.instrumentation.recording.wireframe.model.Wireframe.Frame.Scene.Window
+import com.splunk.android.instrumentation.recording.wireframe.stretch.StretchTracker
+import com.splunk.android.instrumentation.recording.wireframe.util.FragmentConsumer
+import com.splunk.android.instrumentation.recording.wireframe.util.ViewConsumer
 
 /* MARK
  *  - Compatible with androidx.recyclerview:recyclerview:1.2.1
@@ -36,6 +40,11 @@ internal open class RecyclerViewDescriptor : ViewGroupDescriptor() {
     private val reflector = Reflector(2, 0, 0)
 
     override val intendedClass: Class<*>? = "androidx.recyclerview.widget.RecyclerView".toClass()
+
+    override fun describe(view: View, viewRect: Rect, clipRect: Rect, parentScaleX: Float, parentScaleY: Float, isParentSensitive: Boolean?, viewConsumer: ViewConsumer, fragmentConsumer: FragmentConsumer): Window.View {
+        StretchTracker.registerRecyclerView(view)
+        return super.describe(view, viewRect, clipRect, parentScaleX, parentScaleY, isParentSensitive, viewConsumer, fragmentConsumer)
+    }
 
     override fun getSkeletons(view: View, isSensitive: Boolean, result: MutableList<Window.View.Skeleton>) {
         super.getSkeletons(view, isSensitive, result)
