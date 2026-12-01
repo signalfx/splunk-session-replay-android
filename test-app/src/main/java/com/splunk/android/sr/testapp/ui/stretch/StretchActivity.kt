@@ -18,6 +18,7 @@ package com.splunk.android.sr.testapp.ui.stretch
 
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.ColorDrawable
@@ -46,9 +47,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
@@ -78,6 +84,22 @@ class StretchActivity : AppCompatActivity() {
 
     private lateinit var animatorsWarning: TextView
 
+    private var viewPager: ViewPager? = null
+    private var dialog: Dialog? = null
+    private val nestedScrollTarget = mutableStateOf(0)
+
+    /**
+     * Scrolling container of [StretchCase.DIALOG_RECYCLER_VIEW], null when the Dialog is shown without it.
+     */
+    var dialogContainer: View? = null
+        private set
+
+    /**
+     * Root view of the Dialog of [StretchCase.DIALOG_RECYCLER_VIEW], it is the same after the Dialog is shown again.
+     */
+    val dialogRootView: View?
+        get() = dialog?.window?.decorView
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -95,6 +117,9 @@ class StretchActivity : AppCompatActivity() {
             StretchCase.HORIZONTAL_SCROLL_VIEW -> createHorizontalScrollView()
             StretchCase.LIST_VIEW -> createListView()
             StretchCase.GRID_VIEW -> createGridView()
+            StretchCase.VIEW_PAGER_RECYCLER_VIEWS -> createViewPagerWithRecyclerViews()
+            StretchCase.COMPOSE_NESTED_LAZY_ROW -> ComposeView(this).apply { setContent { StretchNestedLazyRow(nestedScrollTarget) } }
+            StretchCase.DIALOG_RECYCLER_VIEW -> View(this).apply { setBackgroundColor(rowColor(0)) }
         }
 
         animatorsWarning = createAnimatorsWarning()
@@ -106,6 +131,48 @@ class StretchActivity : AppCompatActivity() {
         }
 
         setContentView(content)
+
+        if (case == StretchCase.DIALOG_RECYCLER_VIEW)
+            showDialog(withContainer = true)
+    }
+
+    override fun onDestroy() {
+        dialog?.dismiss()
+        super.onDestroy()
+    }
+
+    /**
+     * Moves the scrolling container out of the visible area, while it stays attached and visible. Used by tests.
+     */
+    fun moveContainerOffScreen() {
+        when (case) {
+            StretchCase.VIEW_PAGER_RECYCLER_VIEWS -> requireNotNull(viewPager).setCurrentItem(1, false)
+            StretchCase.COMPOSE_NESTED_LAZY_ROW -> nestedScrollTarget.value = COMPOSE_NESTED_SCROLL_TARGET
+            else -> error("$case can not move its container off screen")
+        }
+    }
+
+    /**
+     * The decor view of the Dialog is kept, so the next [showDialog] adds the same root view to the window manager again.
+     */
+    fun dismissDialog() {
+        dialog?.dismiss()
+    }
+
+    fun showDialog(withContainer: Boolean) {
+        val dialog = dialog ?: Dialog(this, android.R.style.Theme_DeviceDefault_Light_Dialog_NoActionBar).also { dialog = it }
+
+        val content = if (withContainer)
+            createRecyclerView(0).also { dialogContainer = it }
+        else
+            TextView(this).apply {
+                text = "Dialog without a scrolling container"
+                dialogContainer = null
+            }
+
+        dialog.setContentView(content, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpToPx(DIALOG_CONTAINER_HEIGHT_DP)))
+        dialog.show()
+        dialog.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
     /**
@@ -220,6 +287,26 @@ class StretchActivity : AppCompatActivity() {
                     container.removeView(item as View)
                 }
             }
+        }
+    }
+
+    private fun createViewPagerWithRecyclerViews(): ViewPager {
+        return ViewPager(this).apply {
+            adapter = object : PagerAdapter() {
+                override fun getCount() = PAGE_COUNT
+
+                override fun isViewFromObject(view: View, item: Any) = view === item
+
+                override fun instantiateItem(container: ViewGroup, position: Int): Any {
+                    return createRecyclerView(0).also { container.addView(it) }
+                }
+
+                override fun destroyItem(container: ViewGroup, position: Int, item: Any) {
+                    container.removeView(item as View)
+                }
+            }
+
+            viewPager = this
         }
     }
 
@@ -383,6 +470,13 @@ class StretchActivity : AppCompatActivity() {
         private const val ROW_HEIGHT_DP = 72f
         private const val ROW_PADDING_DP = 8f
 
+        private const val DIALOG_CONTAINER_HEIGHT_DP = 360f
+
+        /**
+         * Height of the LazyRow of [StretchCase.COMPOSE_NESTED_LAZY_ROW], which is the first item of the LazyColumn.
+         */
+        const val NESTED_ROW_HEIGHT_DP = 216f
+
         private const val WARNING_TEXT_COLOR = 0xFF212121.toInt()
         private const val WARNING_BACKGROUND_COLOR = 0xFFFFE082.toInt()
 
@@ -416,6 +510,60 @@ private fun StretchScrollColumn() {
     }
 }
 
+/**
+ * The LazyColumn scrolls to [scrollTarget] when it is set, so the LazyRow leaves the visible area.
+ */
+@Composable
+private fun StretchNestedLazyRow(scrollTarget: State<Int>) {
+    val state = rememberLazyListState()
+    val target = scrollTarget.value
+
+    LaunchedEffect(target) {
+        if (target > 0)
+            state.scrollToItem(target)
+    }
+
+    LazyColumn(state = state, modifier = Modifier.fillMaxSize()) {
+        item {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(StretchActivity.NESTED_ROW_HEIGHT_DP.dp)
+            ) {
+                items(count = COMPOSE_ROW_COUNT) { StretchColumn(it) }
+            }
+        }
+
+        items(count = COMPOSE_ROW_COUNT) { StretchRow(it + 1) }
+    }
+}
+
+@Composable
+private fun StretchColumn(index: Int) {
+    Column(
+        modifier = Modifier
+            .width(72.dp)
+            .fillMaxHeight()
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(composeRowColor(index))
+                .sessionReplay(isSensitive = true)
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(composeRowColor(index + 1))
+        )
+    }
+}
+
 @Composable
 private fun StretchRow(index: Int) {
     Row(
@@ -443,6 +591,7 @@ private fun StretchRow(index: Int) {
 }
 
 private const val COMPOSE_ROW_COUNT = 40
+private const val COMPOSE_NESTED_SCROLL_TARGET = COMPOSE_ROW_COUNT / 2
 
 private fun composeRowColor(index: Int): Color {
     return when (index % 5) {

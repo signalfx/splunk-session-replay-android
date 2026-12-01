@@ -44,6 +44,12 @@
     android.widget.EdgeEffect mEdgeGlowBottom;
 }
 
+-keepclassmembers class androidx.compose.ui.node.LayoutNode {
+    androidx.compose.ui.node.Owner owner;
+    boolean isPlaced();
+    boolean isDeactivated; #v1.6+
+}
+
 # DrawerLayoutDescriptor
 -keepnames class androidx.drawerlayout.widget.DrawerLayout
 

@@ -16,6 +16,7 @@ limitations under the License.
 
 package com.splunk.android.instrumentation.recording.wireframe.stretch
 
+import android.os.Build
 import android.view.View
 import android.webkit.WebView
 import android.widget.EdgeEffect
@@ -40,6 +41,9 @@ import java.lang.reflect.Modifier
  *
  * WebView.mProvider is not restricted by the hidden API lists and classes of the WebView APK are not a part of the platform, so no hidden API
  * restriction applies.
+ *
+ * WebView is updated independently of the application, so the path can disappear in any version. The stretch of WebView is not detected then
+ * and screenshots can contain it, so every failure is logged once with the WebView version, see [failureMessage].
  */
 internal class WebViewEdgeEffectSource private constructor(
     private val providerField: Field,
@@ -61,7 +65,7 @@ internal class WebViewEdgeEffectSource private constructor(
 
             false
         } catch (e: Exception) {
-            Logger.e1(TAG, "hasRunningEdgeEffect", e)
+            Logger.e1(TAG, e) { failureMessage("hasRunningEdgeEffect", "EdgeEffects can not be read") }
             false
         }
     }
@@ -69,8 +73,10 @@ internal class WebViewEdgeEffectSource private constructor(
     private fun readGlow(view: View): Any? {
         val provider = view.get<Any>(providerField) ?: return null
 
-        if (!awContentsField.declaringClass.isInstance(provider))
+        if (!awContentsField.declaringClass.isInstance(provider)) {
+            Logger.w1(TAG) { failureMessage("readGlow", "provider ${provider.javaClass.name} is not ${awContentsField.declaringClass.name}") }
             return null
+        }
 
         var target = provider.get<Any>(awContentsField) ?: return null
 
@@ -92,7 +98,7 @@ internal class WebViewEdgeEffectSource private constructor(
             try {
                 WebView::class.java.findField("mProvider")
             } catch (e: NoSuchFieldException) {
-                Logger.e1(TAG, "providerField", e)
+                Logger.e1(TAG, e) { failureMessage("providerField", "WebView.mProvider not found") }
                 null
             }
         }
@@ -110,9 +116,14 @@ internal class WebViewEdgeEffectSource private constructor(
             val provider = try {
                 webView.get<Any>(providerField)
             } catch (e: Exception) {
-                Logger.e1(TAG, "obtain", e)
-                null
-            } ?: return null
+                Logger.e1(TAG, e) { failureMessage("obtain", "WebView.mProvider can not be read") }
+                return null
+            }
+
+            if (provider == null) {
+                Logger.w1(TAG) { failureMessage("obtain", "WebView.mProvider is null") }
+                return null
+            }
 
             val providerClass = provider.javaClass
 
@@ -129,7 +140,7 @@ internal class WebViewEdgeEffectSource private constructor(
                 val awContentsField = findAwContentsField(providerClass)
 
                 if (awContentsField == null) {
-                    Logger.w1(TAG, "resolve() - AwContents not found in ${providerClass.name}")
+                    Logger.w1(TAG) { failureMessage("resolve", "AwContents not found in ${providerClass.name}") }
                     return null
                 }
 
@@ -137,17 +148,36 @@ internal class WebViewEdgeEffectSource private constructor(
                 val edgeEffectFields = findGlow(awContentsField.type, glowPath)
 
                 if (edgeEffectFields == null) {
-                    Logger.w1(TAG, "resolve() - EdgeEffects not found in ${awContentsField.type.name}")
+                    Logger.w1(TAG) { failureMessage("resolve", "EdgeEffects not found in ${awContentsField.type.name}") }
                     return null
                 }
 
                 WebViewEdgeEffectSource(providerField, awContentsField, glowPath.toTypedArray(), edgeEffectFields)
             } catch (e: Exception) {
-                Logger.e1(TAG, "resolve", e)
+                Logger.e1(TAG, e) { failureMessage("resolve", "resolution of ${providerClass.name} failed") }
                 null
             } catch (e: LinkageError) {
-                Logger.e1(TAG, "resolve", e)
+                Logger.e1(TAG, e) { failureMessage("resolve", "resolution of ${providerClass.name} failed") }
                 null
+            }
+        }
+
+        /**
+         * Message of a failure. Every failure is logged by [Logger.w1] or [Logger.e1] at its own call site, so it is logged only once
+         * even when it happens in every frame.
+         */
+        private fun failureMessage(method: String, reason: String): String {
+            return "$method() - stretch overscroll of WebView ${readWebViewVersion()} is not detected, screenshots can contain it: $reason"
+        }
+
+        private fun readWebViewVersion(): String {
+            return try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                    WebView.getCurrentWebViewPackage()?.let { "${it.packageName} ${it.versionName}" } ?: "unknown"
+                else
+                    "unknown"
+            } catch (_: Exception) {
+                "unknown"
             }
         }
 

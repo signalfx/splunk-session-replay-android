@@ -29,7 +29,6 @@ import android.view.WindowManager
 import androidx.annotation.RequiresApi
 import com.splunk.rum.common.logger.Logger
 import com.splunk.rum.common.utils.dpToPxF
-import com.splunk.rum.common.utils.extensions.anyFast
 import com.splunk.rum.common.utils.extensions.barrier
 import com.splunk.rum.common.utils.extensions.copyOrNull
 import com.splunk.rum.common.utils.extensions.forEachFast
@@ -177,7 +176,8 @@ class ScreenshotConstructor(private val listener: Listener) {
         }
 
         val stats = StatsCollector.popStats()
-        runOnUiThread { listener.onNewScreenshot(screenshot, stats, isContentChanged) }
+        val isChanged = isContentChanged
+        runOnUiThread { listener.onNewScreenshot(screenshot, stats, isChanged) }
     }
 
     private fun processUpdateViewAction(view: View, windowDescription: Wireframe.Frame.Scene.Window?) {
@@ -266,7 +266,7 @@ class ScreenshotConstructor(private val listener: Listener) {
 
         val stretchSnapshots = viewHolderPairs.mapNotNull { (view, viewHolder) -> if (viewHolder.isUpdated) StretchTracker.takeSnapshot(view) else null }
 
-        if (stretchSnapshots.anyFast { !it.isStretchFree })
+        if (stretchSnapshots.any { !it.isStretchFree })
             return skipScreenshot("stretch effect is running")
 
         viewHolders.forEach { viewHolder, view ->
@@ -274,7 +274,7 @@ class ScreenshotConstructor(private val listener: Listener) {
                 copyViews(viewHolder, view)
         }
 
-        if (stretchSnapshots.anyFast { !it.isStillStretchFree() })
+        if (stretchSnapshots.any { !it.isStillStretchFree() })
             return skipScreenshot("stretch effect started during copy")
 
         val postFrame = listener.onRequestPostFrame() ?: return null
@@ -302,7 +302,11 @@ class ScreenshotConstructor(private val listener: Listener) {
         drawMasks(bitmap)
 
         this.lastFrameBitmap = bitmap
-        isScreenshotSkipped = false
+
+        if (isScreenshotSkipped) {
+            isScreenshotSkipped = false
+            isContentChanged = true
+        }
 
         val bitmapCopy = bitmap.copyOrNull() ?: return null
         return Screenshot(firstScene.time, bitmapCopy)

@@ -72,5 +72,20 @@ enum class StretchCase(val title: String) {
     /**
      * GridView with two columns, the left cells are sensitive.
      */
-    GRID_VIEW("GridView")
+    GRID_VIEW("GridView"),
+
+    /**
+     * ViewPager whose pages are RecyclerViews. The neighbor page stays attached and visible, but it is not drawn while it is off screen.
+     */
+    VIEW_PAGER_RECYCLER_VIEWS("ViewPager with RecyclerView pages"),
+
+    /**
+     * Compose LazyRow as the first item of LazyColumn. The item is kept by the LazyColumn, but it is not drawn when it is scrolled away.
+     */
+    COMPOSE_NESTED_LAZY_ROW("Compose LazyRow in LazyColumn"),
+
+    /**
+     * RecyclerView in a Dialog, which can be dismissed and shown again with the same decor view.
+     */
+    DIALOG_RECYCLER_VIEW("RecyclerView in Dialog")
 }

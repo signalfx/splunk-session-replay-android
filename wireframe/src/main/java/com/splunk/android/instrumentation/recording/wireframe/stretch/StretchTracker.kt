@@ -36,6 +36,7 @@ import com.splunk.rum.common.utils.extensions.get
 import com.splunk.rum.common.utils.extensions.toClass
 import java.lang.ref.WeakReference
 import java.lang.reflect.Field
+import java.lang.reflect.Method
 import java.util.WeakHashMap
 
 /**
@@ -261,8 +262,13 @@ object StretchTracker {
         }
     }
 
+    /**
+     * The root view can be added to the window manager again, for example the decor view of a dismissed Dialog when it is shown again.
+     * Every attachment has its own ViewTreeObserver, so the state follows the attachments of the root view, otherwise it would stay frozen
+     * at the last recording of the previous attachment.
+     */
     @RequiresApi(Build.VERSION_CODES.S)
-    internal class WindowState(rootView: View) : ViewTreeObserver.OnDrawListener {
+    internal class WindowState(rootView: View) : ViewTreeObserver.OnDrawListener, View.OnAttachStateChangeListener {
 
         private val rootViewReference = WeakReference(rootView)
 
@@ -307,6 +313,16 @@ object StretchTracker {
             val rootView = rootViewReference.get() ?: return@Runnable
             onStretchFinished?.invoke(rootView)
         }
+
+        init {
+            rootView.addOnAttachStateChangeListener(this)
+        }
+
+        override fun onViewAttachedToWindow(view: View) {
+            attach(view)
+        }
+
+        override fun onViewDetachedFromWindow(view: View) {}
 
         fun attach(rootView: View) {
             val currentObserver = rootView.viewTreeObserver
@@ -435,7 +451,8 @@ object StretchTracker {
         }
 
         /**
-         * Compose does not finish effects when the scrolling container leaves the composition, so the layout node has to be attached.
+         * Compose does not finish effects when the scrolling container leaves the composition or the visible area, so the layout node has
+         * to be drawn.
          */
         private fun isComposeEffectStretching(rootView: View, effect: ComposeEdgeEffect, entry: ComposeEffectEntry): Boolean {
             if (!effect.isRunning)
@@ -444,7 +461,7 @@ object StretchTracker {
             val hostView = entry.hostView.get() ?: return false
             val layoutNode = entry.layoutNode.get() ?: return false
 
-            return isShownInWindow(rootView, hostView) && LayoutNodeReflection.isAttached(layoutNode)
+            return isShownInWindow(rootView, hostView) && LayoutNodeReflection.isDrawn(layoutNode)
         }
 
         private fun isShownInWindow(rootView: View, view: View): Boolean {
@@ -465,29 +482,57 @@ object StretchTracker {
 
     private object LayoutNodeReflection {
 
+        private var isResolved = false
         private var ownerField: Field? = null
-        private var isOwnerFieldResolved = false
+        private var isPlacedMethod: Method? = null
+        private var isDeactivatedField: Field? = null
 
         /**
-         * Unknown state is reported as attached, so the stretch is not missed.
+         * A layout node is drawn when it is attached, placed and not deactivated. A lazy layout keeps the items scrolled out of the visible
+         * area attached in its reuse pool, but they are not placed (and deactivated since Compose 1.6), so their effects are not drawn
+         * and they would never finish.
+         *
+         * Unknown state is reported as drawn, so the stretch is not missed.
          */
-        fun isAttached(layoutNode: Any): Boolean {
-            if (!isOwnerFieldResolved) {
-                isOwnerFieldResolved = true
-                ownerField = try {
-                    layoutNode::class.java.findField("owner")
-                } catch (e: Exception) {
-                    Logger.e1(TAG, "isAttached", e)
-                    null
-                }
+        fun isDrawn(layoutNode: Any): Boolean {
+            if (!isResolved) {
+                isResolved = true
+                resolve(layoutNode.javaClass)
             }
 
-            val field = ownerField ?: return true
-
             return try {
-                layoutNode.get<Any>(field) != null
+                val ownerField = ownerField
+
+                when {
+                    ownerField != null && layoutNode.get<Any>(ownerField) == null -> false
+                    isPlacedMethod?.invoke(layoutNode) == false -> false
+                    isDeactivatedField?.let { layoutNode.get<Boolean>(it) } == true -> false
+                    else -> true
+                }
             } catch (_: Exception) {
                 true
+            }
+        }
+
+        private fun resolve(layoutNodeClass: Class<*>) {
+            ownerField = try {
+                layoutNodeClass.findField("owner")
+            } catch (e: Exception) {
+                Logger.e1(TAG, "LayoutNodeReflection.owner", e)
+                null
+            }
+
+            isPlacedMethod = try {
+                layoutNodeClass.getMethod("isPlaced")
+            } catch (e: Exception) {
+                Logger.e1(TAG, "LayoutNodeReflection.isPlaced", e)
+                null
+            }
+
+            isDeactivatedField = try {
+                layoutNodeClass.findField("isDeactivated")
+            } catch (_: Exception) {
+                null // Since Compose 1.6
             }
         }
     }

@@ -42,7 +42,6 @@ import androidx.annotation.RequiresApi
 import com.splunk.rum.common.logger.Logger
 import com.splunk.rum.common.utils.Colors
 import com.splunk.rum.common.utils.extensions.a
-import com.splunk.rum.common.utils.extensions.anyFast
 import com.splunk.rum.common.utils.extensions.b
 import com.splunk.rum.common.utils.extensions.forEachFast
 import com.splunk.rum.common.utils.extensions.g
@@ -736,7 +735,7 @@ internal open class SkeletonCanvas : Canvas {
         }
 
         if (lines.size == 4) { // Potential rounded rectangle
-            if (lines.anyFast { it.startX != minX && it.startX != maxX && it.startY != minY && it.startY != maxY })
+            if (lines.any { it.startX != minX && it.startX != maxX && it.startY != minY && it.startY != maxY })
                 return false
 
             val leftLine = lines[0]
