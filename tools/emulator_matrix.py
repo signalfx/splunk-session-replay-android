@@ -10,6 +10,7 @@ Usage:
 
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -76,6 +77,13 @@ def restore_animations(original):
     time.sleep(3)
     adb("shell", "sync")
 
+def webview_version():
+    """Every system image ships its own WebView, so the matrix covers several WebView versions."""
+    output = adb("shell", "dumpsys", "webviewupdate").stdout
+    match = re.search(r"Current WebView package \(name, version\): \(([^,]+), ([^)]+)\)", output)
+
+    return match[2] if match else "unknown"
+
 def shutdown(process):
     adb("emu", "kill")
 
@@ -96,6 +104,7 @@ def test(avd):
         return "BOOT FAIL", error
 
     api_level = adb("shell", "getprop", "ro.build.version.sdk").stdout.strip()
+    device = f"API {api_level}, WebView {webview_version()}"
     original_scales = disable_animations()
 
     try:
@@ -111,11 +120,11 @@ def test(avd):
             )
 
         if result.returncode == 0:
-            return f"PASS (API {api_level})", ""
+            return f"PASS ({device})", ""
 
         failures = [line.strip() for line in log_file.read_text().splitlines() if "AssertionError" in line]
 
-        return f"FAIL (API {api_level})", "; ".join(failures[:2])
+        return f"FAIL ({device})", "; ".join(failures[:2])
     finally:
         restore_animations(original_scales)
         shutdown(process)
@@ -138,7 +147,7 @@ def main():
 
     print("\n=== SUMMARY ===")
     for avd, status, detail, duration in results:
-        print(f"{status:16} {avd:12} {duration:4.0f}s {detail}")
+        print(f"{status:40} {avd:14} {duration:4.0f}s {detail}")
 
     sys.exit(1 if any(not status.startswith("PASS") for _, status, _, _ in results) else 0)
 

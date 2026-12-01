@@ -43,10 +43,34 @@ enum class StretchCase(val title: String) {
      */
     VIEW_PAGER_2("ViewPager2"),
 
+    /**
+     * ViewPager on the first page.
+     */
+    VIEW_PAGER("ViewPager"),
+
     COMPOSE_LAZY_COLUMN("Compose LazyColumn"),
+
+    /**
+     * Compose Column with Modifier.verticalScroll, which creates its overscroll effect differently from LazyColumn since Compose 1.8.
+     */
+    COMPOSE_SCROLL_COLUMN("Compose Column with verticalScroll"),
 
     /**
      * WebView with a page of the same rows, scrolled to the top.
      */
-    WEB_VIEW("WebView")
+    WEB_VIEW("WebView"),
+
+    SCROLL_VIEW("ScrollView"),
+
+    /**
+     * HorizontalScrollView with columns instead of rows, scrolled to the start.
+     */
+    HORIZONTAL_SCROLL_VIEW("HorizontalScrollView"),
+
+    LIST_VIEW("ListView"),
+
+    /**
+     * GridView with two columns, the left cells are sensitive.
+     */
+    GRID_VIEW("GridView")
 }

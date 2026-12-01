@@ -174,10 +174,28 @@ class StretchRecordingTest {
     fun viewPager2() = verifyStretchIsNotRecorded(StretchCase.VIEW_PAGER_2, Direction.RIGHT)
 
     @Test
+    fun viewPager() = verifyStretchIsNotRecorded(StretchCase.VIEW_PAGER, Direction.RIGHT)
+
+    @Test
     fun composeLazyColumn() = verifyStretchIsNotRecorded(StretchCase.COMPOSE_LAZY_COLUMN, Direction.DOWN)
 
     @Test
+    fun composeScrollColumn() = verifyStretchIsNotRecorded(StretchCase.COMPOSE_SCROLL_COLUMN, Direction.DOWN)
+
+    @Test
     fun webView() = verifyStretchIsNotRecorded(StretchCase.WEB_VIEW, Direction.DOWN)
+
+    @Test
+    fun scrollView() = verifyStretchIsNotRecorded(StretchCase.SCROLL_VIEW, Direction.DOWN)
+
+    @Test
+    fun horizontalScrollView() = verifyStretchIsNotRecorded(StretchCase.HORIZONTAL_SCROLL_VIEW, Direction.RIGHT)
+
+    @Test
+    fun listView() = verifyStretchIsNotRecorded(StretchCase.LIST_VIEW, Direction.DOWN)
+
+    @Test
+    fun gridView() = verifyStretchIsNotRecorded(StretchCase.GRID_VIEW, Direction.DOWN)
 
     /**
      * Screenshots must not be skipped while the content is scrolled without reaching an edge.

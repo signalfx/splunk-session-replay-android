@@ -20,16 +20,24 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
+import android.widget.AbsListView
+import android.widget.BaseAdapter
+import android.widget.GridView
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -38,6 +46,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -46,6 +56,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.widget.NestedScrollView
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.viewpager.widget.PagerAdapter
+import androidx.viewpager.widget.ViewPager
 import androidx.viewpager2.widget.ViewPager2
 import com.splunk.android.instrumentation.recording.core.api.isSensitive
 import com.splunk.android.sr.testapp.R
@@ -53,8 +65,8 @@ import com.splunk.android.sr.testapp.util.sessionReplay
 import com.splunk.rum.common.utils.dpToPx
 
 /**
- * Full screen scrolling container with sensitive rows. Rows are not clickable and scroll bars are disabled, so only the stretch overscroll
- * effect changes the screen while the container is pulled at its edge.
+ * Full screen scrolling container with sensitive rows (columns in HorizontalScrollView). Rows are not clickable, list selectors are transparent
+ * and scroll bars are disabled, so only the stretch overscroll effect changes the screen while the container is pulled at its edge.
  *
  * EdgeEffect draws nothing when animators are disabled, so a warning is shown above the container in that case. Tests enable animators
  * before the Activity starts, so the container fills the whole screen in them.
@@ -74,9 +86,15 @@ class StretchActivity : AppCompatActivity() {
             StretchCase.RECYCLER_VIEW_END -> createRecyclerView(ROW_COUNT - 1)
             StretchCase.RECYCLER_VIEW_MIDDLE -> createRecyclerView(ROW_COUNT / 2)
             StretchCase.NESTED_SCROLL_VIEW -> createNestedScrollView()
-            StretchCase.VIEW_PAGER_2 -> createViewPager()
-            StretchCase.COMPOSE_LAZY_COLUMN -> ComposeView(this).apply { setContent { StretchList() } }
+            StretchCase.VIEW_PAGER_2 -> createViewPager2()
+            StretchCase.VIEW_PAGER -> createViewPager()
+            StretchCase.COMPOSE_LAZY_COLUMN -> ComposeView(this).apply { setContent { StretchLazyColumn() } }
+            StretchCase.COMPOSE_SCROLL_COLUMN -> ComposeView(this).apply { setContent { StretchScrollColumn() } }
             StretchCase.WEB_VIEW -> createWebView()
+            StretchCase.SCROLL_VIEW -> createScrollView()
+            StretchCase.HORIZONTAL_SCROLL_VIEW -> createHorizontalScrollView()
+            StretchCase.LIST_VIEW -> createListView()
+            StretchCase.GRID_VIEW -> createGridView()
         }
 
         animatorsWarning = createAnimatorsWarning()
@@ -122,22 +140,96 @@ class StretchActivity : AppCompatActivity() {
     }
 
     private fun createNestedScrollView(): NestedScrollView {
-        val content = LinearLayout(this).apply {
+        return NestedScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(createRows(), ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+    }
+
+    private fun createScrollView(): ScrollView {
+        return ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(createRows(), ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+    }
+
+    private fun createRows(): LinearLayout {
+        return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
 
             for (index in 0 until ROW_COUNT)
                 addView(createRow(index))
         }
+    }
 
-        return NestedScrollView(this).apply {
-            isVerticalScrollBarEnabled = false
-            addView(content, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    private fun createHorizontalScrollView(): HorizontalScrollView {
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+
+            for (index in 0 until ROW_COUNT)
+                addView(createColumn(index))
+        }
+
+        return HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(content, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
     }
 
-    private fun createViewPager(): ViewPager2 {
+    private fun createListView(): ListView {
+        return ListView(this).apply {
+            adapter = CellAdapter(ROW_COUNT) { index -> createRow(index) }
+            divider = null
+            selector = ColorDrawable(0)
+            isVerticalScrollBarEnabled = false
+        }
+    }
+
+    private fun createGridView(): GridView {
+        val padding = dpToPx(ROW_PADDING_DP)
+
+        return GridView(this).apply {
+            numColumns = 2
+            horizontalSpacing = padding
+            verticalSpacing = padding
+            setPadding(padding, padding, padding, padding)
+            adapter = CellAdapter(ROW_COUNT * 2) { index -> createCell(index) }
+            selector = ColorDrawable(0)
+            isVerticalScrollBarEnabled = false
+        }
+    }
+
+    private fun createViewPager2(): ViewPager2 {
         return ViewPager2(this).apply {
             adapter = PageAdapter()
+        }
+    }
+
+    private fun createViewPager(): ViewPager {
+        return ViewPager(this).apply {
+            adapter = object : PagerAdapter() {
+                override fun getCount() = PAGE_COUNT
+
+                override fun isViewFromObject(view: View, item: Any) = view === item
+
+                override fun instantiateItem(container: ViewGroup, position: Int): Any {
+                    return createPagerPage(position).also { container.addView(it) }
+                }
+
+                override fun destroyItem(container: ViewGroup, position: Int, item: Any) {
+                    container.removeView(item as View)
+                }
+            }
+        }
+    }
+
+    private fun createPagerPage(position: Int): View {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+
+            for (index in 0 until PAGE_ROW_COUNT)
+                addView(createRow(position * PAGE_ROW_COUNT + index))
         }
     }
 
@@ -197,6 +289,65 @@ class StretchActivity : AppCompatActivity() {
         }
     }
 
+    private fun createColumn(index: Int): View {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = ViewGroup.LayoutParams(dpToPx(ROW_HEIGHT_DP), ViewGroup.LayoutParams.MATCH_PARENT)
+
+            val padding = dpToPx(ROW_PADDING_DP)
+            setPadding(padding, padding, padding, padding)
+
+            addView(
+                View(context).apply {
+                    setBackgroundColor(rowColor(index))
+                    isSensitive = true
+                },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            )
+
+            addView(View(context), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, padding))
+
+            addView(
+                View(context).apply { setBackgroundColor(rowColor(index + 1)) },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            )
+        }
+    }
+
+    /**
+     * Cell of a row with two cells, the left one is sensitive.
+     */
+    private fun createCell(index: Int): View {
+        return View(this).apply {
+            setBackgroundColor(rowColor(index / 2 + index % 2))
+            isSensitive = index % 2 == 0
+            layoutParams = AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dpToPx(ROW_HEIGHT_DP - 2 * ROW_PADDING_DP))
+        }
+    }
+
+    /**
+     * Every position has its own view, so no view is rebound with other colors.
+     */
+    private class CellAdapter(private val count: Int, private val createView: (Int) -> View) : BaseAdapter() {
+
+        private val views = HashMap<Int, View>()
+
+        override fun getCount() = count
+
+        override fun getItem(position: Int) = position
+
+        override fun getItemId(position: Int) = position.toLong()
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+            return views.getOrPut(position) {
+                createView(position).apply {
+                    if (layoutParams !is AbsListView.LayoutParams)
+                        layoutParams = AbsListView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, layoutParams.height)
+                }
+            }
+        }
+    }
+
     private inner class RowAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
         override fun getItemCount() = ROW_COUNT
@@ -215,15 +366,7 @@ class StretchActivity : AppCompatActivity() {
         override fun getItemCount() = PAGE_COUNT
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
-            val page = LinearLayout(parent.context).apply {
-                orientation = LinearLayout.VERTICAL
-                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-
-                for (index in 0 until PAGE_ROW_COUNT)
-                    addView(createRow(viewType * PAGE_ROW_COUNT + index))
-            }
-
-            return object : RecyclerView.ViewHolder(page) {}
+            return object : RecyclerView.ViewHolder(createPagerPage(viewType)) {}
         }
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {}
@@ -256,34 +399,50 @@ class StretchActivity : AppCompatActivity() {
 }
 
 @Composable
-private fun StretchList() {
+private fun StretchLazyColumn() {
     LazyColumn(modifier = Modifier.fillMaxSize()) {
-        items(count = 40) { index ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(72.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .background(composeRowColor(index))
-                        .sessionReplay(isSensitive = true)
-                )
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .background(composeRowColor(index + 1))
-                )
-            }
-        }
+        items(count = COMPOSE_ROW_COUNT) { StretchRow(it) }
     }
 }
+
+@Composable
+private fun StretchScrollColumn() {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+    ) {
+        repeat(COMPOSE_ROW_COUNT) { StretchRow(it) }
+    }
+}
+
+@Composable
+private fun StretchRow(index: Int) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(72.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .background(composeRowColor(index))
+                .sessionReplay(isSensitive = true)
+        )
+
+        Spacer(modifier = Modifier.width(8.dp))
+
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .background(composeRowColor(index + 1))
+        )
+    }
+}
+
+private const val COMPOSE_ROW_COUNT = 40
 
 private fun composeRowColor(index: Int): Color {
     return when (index % 5) {

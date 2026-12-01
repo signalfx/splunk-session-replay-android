@@ -174,6 +174,8 @@
 
 -keepclassmembers class androidx.viewpager.widget.ViewPager {
     private final java.util.ArrayList mItems;
+    private android.widget.EdgeEffect mLeftEdge;
+    private android.widget.EdgeEffect mRightEdge;
 }
 
 -keepclassmembers class androidx.viewpager.widget.ViewPager$ItemInfo {
@@ -190,6 +192,7 @@
 
 -keepclassmembers class androidx.compose.ui.platform.AndroidComposeView {
     private final java.util.List dirtyLayers;
+    private final androidx.collection.MutableObjectList dirtyLayers; #v1.10+
     private final androidx.compose.ui.node.LayoutNode root;
 }
 
@@ -271,20 +274,23 @@
     boolean none();
 }
 
--keepnames class androidx.compose.foundation.ScrollableAreaElement
+-keepnames class androidx.compose.foundation.ScrollingContainerNode #v1.8 - v1.9
 
--keepclassmembers class androidx.compose.foundation.ScrollableAreaElement {
-    androidx.compose.foundation.OverscrollEffect overscrollEffect;
+-keepclassmembers class androidx.compose.foundation.ScrollingContainerNode {
+    androidx.compose.foundation.OverscrollEffect getOverscrollEffect();
+}
+
+-keepnames class androidx.compose.foundation.ScrollableAreaNode #v1.10+
+
+-keepclassmembers class androidx.compose.foundation.ScrollableAreaNode {
+    androidx.compose.foundation.OverscrollEffect getOverscrollEffect();
 }
 
 -keepnames class androidx.compose.foundation.AndroidEdgeEffectOverscrollEffect
 
 -keepclassmembers class androidx.compose.foundation.AndroidEdgeEffectOverscrollEffect {
     androidx.compose.foundation.EdgeEffectWrapper edgeEffectWrapper;
-}
-
--keepclassmembers class androidx.compose.foundation.ScrollingContainerElement {
-    androidx.compose.foundation.OverscrollEffect overscrollEffect;
+    androidx.compose.runtime.MutableState redrawSignal; #v1.8+
 }
 
 -keepclassmembers class androidx.compose.foundation.EdgeEffectWrapper {

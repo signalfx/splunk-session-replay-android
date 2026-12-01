@@ -19,9 +19,13 @@ package com.splunk.android.instrumentation.recording.wireframe.stretch
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.util.Property
 import android.view.View
 import android.view.ViewTreeObserver
+import android.widget.AbsListView
 import android.widget.EdgeEffect
+import android.widget.HorizontalScrollView
+import android.widget.ScrollView
 import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.annotation.MainThread
 import androidx.annotation.RequiresApi
@@ -49,7 +53,8 @@ import java.util.WeakHashMap
  * recording. The buffer is free of the stretch when neither the last synced recording nor any following recording is flagged. A synced frame
  * without a new buffer is not a problem, because any change of the stretch marks the RenderNode as dirty and a new buffer is always produced.
  *
- * Supported containers: RecyclerView (including ViewPager2), NestedScrollView, Compose scrolling containers and Chromium WebView.
+ * Supported containers: RecyclerView (including ViewPager2), ViewPager, NestedScrollView, ScrollView, HorizontalScrollView, AbsListView
+ * (ListView, GridView), Compose scrolling containers and Chromium WebView.
  */
 object StretchTracker {
 
@@ -68,8 +73,24 @@ object StretchTracker {
         resolveEdgeEffectFields("androidx.recyclerview.widget.RecyclerView", "mLeftGlow", "mTopGlow", "mRightGlow", "mBottomGlow")
     }
 
+    private val viewPagerEdgeEffects by lazy(LazyThreadSafetyMode.NONE) {
+        resolveEdgeEffectFields("androidx.viewpager.widget.ViewPager", "mLeftEdge", "mRightEdge")
+    }
+
     private val nestedScrollViewEdgeEffects by lazy(LazyThreadSafetyMode.NONE) {
         resolveEdgeEffectFields("androidx.core.widget.NestedScrollView", "mEdgeGlowTop", "mEdgeGlowBottom")
+    }
+
+    private val scrollViewEdgeEffects by lazy(LazyThreadSafetyMode.NONE) {
+        resolveEdgeEffectProperties(ScrollView::class.java, "mEdgeGlowTop", "mEdgeGlowBottom")
+    }
+
+    private val horizontalScrollViewEdgeEffects by lazy(LazyThreadSafetyMode.NONE) {
+        resolveEdgeEffectProperties(HorizontalScrollView::class.java, "mEdgeGlowLeft", "mEdgeGlowRight")
+    }
+
+    private val absListViewEdgeEffects by lazy(LazyThreadSafetyMode.NONE) {
+        resolveEdgeEffectProperties(AbsListView::class.java, "mEdgeGlowTop", "mEdgeGlowBottom")
     }
 
     /**
@@ -102,31 +123,25 @@ object StretchTracker {
     }
 
     @MainThread
-    internal fun registerRecyclerView(view: View) {
-        if (!isRegistrationAllowed())
-            return
-
-        val edgeEffects = recyclerViewEdgeEffects ?: return
-        registerContainer(view, edgeEffects)
-    }
+    internal fun registerRecyclerView(view: View) = registerContainer(view) { recyclerViewEdgeEffects }
 
     @MainThread
-    internal fun registerNestedScrollView(view: View) {
-        if (!isRegistrationAllowed())
-            return
-
-        val edgeEffects = nestedScrollViewEdgeEffects ?: return
-        registerContainer(view, edgeEffects)
-    }
+    internal fun registerViewPager(view: View) = registerContainer(view) { viewPagerEdgeEffects }
 
     @MainThread
-    internal fun registerWebView(view: View) {
-        if (!isRegistrationAllowed())
-            return
+    internal fun registerNestedScrollView(view: View) = registerContainer(view) { nestedScrollViewEdgeEffects }
 
-        val edgeEffects = WebViewEdgeEffectSource.obtain(view) ?: return
-        registerContainer(view, edgeEffects)
-    }
+    @MainThread
+    internal fun registerScrollView(view: View) = registerContainer(view) { scrollViewEdgeEffects }
+
+    @MainThread
+    internal fun registerHorizontalScrollView(view: View) = registerContainer(view) { horizontalScrollViewEdgeEffects }
+
+    @MainThread
+    internal fun registerAbsListView(view: View) = registerContainer(view) { absListViewEdgeEffects }
+
+    @MainThread
+    internal fun registerWebView(view: View) = registerContainer(view) { WebViewEdgeEffectSource.obtain(view) }
 
     /**
      * Obtain the registration once per traversal of the Compose hierarchy.
@@ -147,10 +162,16 @@ object StretchTracker {
         return isSupported && isEnabled && isMainThread()
     }
 
-    @RequiresApi(Build.VERSION_CODES.S)
-    private fun registerContainer(view: View, edgeEffects: EdgeEffectSource) {
+    /**
+     * @param edgeEffects resolved only when the registration is allowed
+     */
+    private inline fun registerContainer(view: View, edgeEffects: () -> EdgeEffectSource?) {
+        if (!isRegistrationAllowed())
+            return
+
+        val source = edgeEffects() ?: return
         val rootView = view.rootView
-        obtainWindowState(rootView).addContainer(rootView, view, edgeEffects)
+        obtainWindowState(rootView).addContainer(rootView, view, source)
     }
 
     @RequiresApi(Build.VERSION_CODES.S)
@@ -190,6 +211,22 @@ object StretchTracker {
             FieldEdgeEffectSource(Array(fieldNames.size) { clazz.findField(fieldNames[it]) })
         } catch (e: NoSuchFieldException) {
             Logger.e1(TAG, "resolveEdgeEffectFields", e)
+            null
+        }
+    }
+
+    /**
+     * Framework containers hide their EdgeEffect fields with maxTargetSdk P, so reflection of the application is denied. The fields are public,
+     * so [Property.of] finds them by [Class.getField], which is called by the platform and so it is allowed. A denied lookup throws
+     * [android.util.NoSuchPropertyException] and the container stays unsupported.
+     */
+    private fun resolveEdgeEffectProperties(clazz: Class<out View>, vararg fieldNames: String): EdgeEffectSource? {
+        return try {
+            @Suppress("UNCHECKED_CAST")
+            val hostClass = clazz as Class<View>
+            PropertyEdgeEffectSource(Array(fieldNames.size) { Property.of(hostClass, EdgeEffect::class.java, fieldNames[it]) })
+        } catch (e: Exception) {
+            Logger.e1(TAG, "resolveEdgeEffectProperties", e)
             null
         }
     }

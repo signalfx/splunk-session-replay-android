@@ -17,9 +17,14 @@ limitations under the License.
 package com.splunk.android.instrumentation.recording.wireframe.descriptor.lib.viewpager
 
 import android.graphics.Point
+import android.graphics.Rect
 import android.view.View
 import com.splunk.rum.common.utils.extensions.toClass
 import com.splunk.android.instrumentation.recording.wireframe.descriptor.ViewGroupDescriptor
+import com.splunk.android.instrumentation.recording.wireframe.model.Wireframe.Frame.Scene.Window
+import com.splunk.android.instrumentation.recording.wireframe.stretch.StretchTracker
+import com.splunk.android.instrumentation.recording.wireframe.util.FragmentConsumer
+import com.splunk.android.instrumentation.recording.wireframe.util.ViewConsumer
 
 /* FIXME
  *  - Check support library
@@ -27,6 +32,11 @@ import com.splunk.android.instrumentation.recording.wireframe.descriptor.ViewGro
 internal open class ViewPagerDescriptor : ViewGroupDescriptor() {
 
     override val intendedClass: Class<*>? = "androidx.viewpager.widget.ViewPager".toClass()
+
+    override fun describe(view: View, viewRect: Rect, clipRect: Rect, parentScaleX: Float, parentScaleY: Float, isParentSensitive: Boolean?, viewConsumer: ViewConsumer, fragmentConsumer: FragmentConsumer): Window.View {
+        StretchTracker.registerViewPager(view)
+        return super.describe(view, viewRect, clipRect, parentScaleX, parentScaleY, isParentSensitive, viewConsumer, fragmentConsumer)
+    }
 
     override fun getScrollOffset(view: View): Point? {
         return Point(view.scrollX, view.scrollY)

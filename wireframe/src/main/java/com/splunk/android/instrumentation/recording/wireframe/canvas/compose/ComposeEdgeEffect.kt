@@ -22,6 +22,7 @@ import android.graphics.Canvas
 import android.os.Build
 import android.widget.EdgeEffect
 import androidx.annotation.RequiresApi
+import androidx.compose.runtime.MutableState
 import com.splunk.android.instrumentation.recording.wireframe.canvas.SkeletonCanvas
 import com.splunk.android.instrumentation.recording.wireframe.extension.unwrap
 
@@ -34,12 +35,21 @@ internal class ComposeEdgeEffect(
     val isRunning: Boolean
         get() = !effect.isFinished
 
+    /**
+     * Redraw signal of the overscroll effect which owns this effect, it is set since Compose v1.8.
+     */
+    var redrawSignal: MutableState<Unit>? = null
+
     override fun setSize(width: Int, height: Int) {
         effect.setSize(width, height)
     }
 
     override fun isFinished(): Boolean {
-        return !isEffectGloballyEnabled || effect.isFinished
+        if (isEffectGloballyEnabled)
+            return effect.isFinished
+
+        requestRedrawIfRunning()
+        return true
     }
 
     override fun finish() {
@@ -62,7 +72,11 @@ internal class ComposeEdgeEffect(
     }
 
     override fun getDistance(): Float {
-        return if (isEffectGloballyEnabled) effect.distance else 0f
+        if (isEffectGloballyEnabled)
+            return effect.distance
+
+        requestRedrawIfRunning()
+        return 0f
     }
 
     override fun onRelease() {
@@ -96,6 +110,16 @@ internal class ComposeEdgeEffect(
             return !isFinished
 
         return effect.draw(canvas)
+    }
+
+    /* MARK Compose skips the effect during our draw, because it is disabled, and the next frame reuses the layer recorded by our draw. The overscroll
+     *  effect requests its next draw only when it has drawn a running effect, so the effect would not be drawn anymore and it would never finish,
+     *  which blocks screenshots in StretchTracker. The signal is written the same way as Compose writes it during its draw, so the layer recorded
+     *  by our draw is invalidated again. Compose before v1.8 restores layers recorded by our draw by DirtyLayersDepot.
+     */
+    private fun requestRedrawIfRunning() {
+        if (!effect.isFinished)
+            redrawSignal?.value = Unit
     }
 
     override fun getMaxHeight(): Int {
