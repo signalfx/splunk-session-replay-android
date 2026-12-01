@@ -17,7 +17,7 @@ limitations under the License.
 package com.splunk.android.sr.testapp.ui.stretch
 
 /**
- * Scrolling containers with the stretch overscroll effect used by StretchRecordingTest. They can be opened from the menu too.
+ * Scrolling containers used by the stretch tests, they can be opened from the menu too.
  */
 enum class StretchCase(val title: String) {
 
@@ -75,12 +75,12 @@ enum class StretchCase(val title: String) {
     GRID_VIEW("GridView"),
 
     /**
-     * ViewPager whose pages are RecyclerViews. The neighbor page stays attached and visible, but it is not drawn while it is off screen.
+     * ViewPager whose pages are RecyclerViews, the neighbor page stays attached and visible while it is off screen.
      */
     VIEW_PAGER_RECYCLER_VIEWS("ViewPager with RecyclerView pages"),
 
     /**
-     * Compose LazyRow as the first item of LazyColumn. The item is kept by the LazyColumn, but it is not drawn when it is scrolled away.
+     * Compose LazyRow as the first item of LazyColumn, the item is kept but not placed when it is scrolled away.
      */
     COMPOSE_NESTED_LAZY_ROW("Compose LazyRow in LazyColumn"),
 

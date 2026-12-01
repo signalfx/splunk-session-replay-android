@@ -278,8 +278,8 @@ class PointerInputObserverInjectorModifier(
         lateinit var pairedObserver: PointerInputObserverModifier
 
         /**
-         * Count of consumed changes of the last event. A change can not be unconsumed, so the element between the observers consumed some
-         * change when the counts differ, even when other pointers were consumed before or stay unconsumed.
+         * Consumed changes of the last event. A change can not be unconsumed, so differing counts mean that the element between the observers
+         * consumed some change.
          */
         var consumedCount: Int? = null
 
@@ -302,9 +302,6 @@ class PointerInputObserverInjectorModifier(
             }
         }
 
-        /**
-         * anyFast of rum-common-utils returns true only when all changes are consumed, which misses an element consuming only some of the pointers.
-         */
         private fun countConsumed(changes: List<PointerInputChange>): Int {
             var count = 0
 

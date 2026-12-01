@@ -36,7 +36,7 @@ internal class ComposeEdgeEffect(
         get() = !effect.isFinished
 
     /**
-     * Redraw signal of the overscroll effect which owns this effect, it is set since Compose v1.8.
+     * Redraw signal of the owning overscroll effect, since Compose v1.8.
      */
     var redrawSignal: MutableState<Unit>? = null
 
@@ -112,10 +112,9 @@ internal class ComposeEdgeEffect(
         return effect.draw(canvas)
     }
 
-    /* MARK Compose skips the effect during our draw, because it is disabled, and the next frame reuses the layer recorded by our draw. The overscroll
-     *  effect requests its next draw only when it has drawn a running effect, so the effect would not be drawn anymore and it would never finish,
-     *  which blocks screenshots in StretchTracker. The signal is written the same way as Compose writes it during its draw, so the layer recorded
-     *  by our draw is invalidated again. Compose before v1.8 restores layers recorded by our draw by DirtyLayersDepot.
+    /* MARK Our draw skips the disabled effect and the next frame reuses the layer recorded by our draw. Compose requests the next draw only after
+     *  drawing a running effect, so the effect would never finish and StretchTracker would block screenshots. Writing the signal like Compose
+     *  does invalidates the layer again. Before v1.8 the layers are restored by DirtyLayersDepot.
      */
     private fun requestRedrawIfRunning() {
         if (!effect.isFinished)

@@ -71,11 +71,9 @@ import com.splunk.android.sr.testapp.util.sessionReplay
 import com.splunk.rum.common.utils.dpToPx
 
 /**
- * Full screen scrolling container with sensitive rows (columns in HorizontalScrollView). Rows are not clickable, list selectors are transparent
- * and scroll bars are disabled, so only the stretch overscroll effect changes the screen while the container is pulled at its edge.
- *
- * EdgeEffect draws nothing when animators are disabled, so a warning is shown above the container in that case. Tests enable animators
- * before the Activity starts, so the container fills the whole screen in them.
+ * Full screen scrolling container with sensitive rows (columns in HorizontalScrollView). Rows are not clickable, selectors are transparent
+ * and scroll bars are disabled, so only the stretch changes the screen when the container is pulled at its edge. A warning is shown when
+ * animators are disabled, because EdgeEffect does not stretch then.
  */
 class StretchActivity : AppCompatActivity() {
 
@@ -321,8 +319,7 @@ class StretchActivity : AppCompatActivity() {
     }
 
     /**
-     * WebView is sensitive by default, so it is masked as a whole and the stretch can not leak anything. It is not sensitive here, so only
-     * the sensitive elements of the page are masked, which are found by JavaScript.
+     * WebView is masked as a whole by default, so it is not sensitive here and only the sensitive elements of the page are masked.
      */
     @SuppressLint("SetJavaScriptEnabled")
     private fun createWebView(): WebView {

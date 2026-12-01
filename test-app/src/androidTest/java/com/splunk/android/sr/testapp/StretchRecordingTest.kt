@@ -56,16 +56,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Pulls a scrolling container at its edge and checks that no screenshot contains the stretch overscroll effect (Android 12+).
+ * Pulls a scrolling container at its edge and checks that no screenshot contains the stretch overscroll (Android 12+).
  *
- * The stretch is drawn into the window buffer, while sensitive masks are computed from unstretched positions of views, so a stretched screenshot
- * could reveal sensitive content. The content of a container pulled at its edge does not scroll, so every screenshot recorded while the container
- * is stretched or returning back has to match the unstretched screen before the pull or after the stretch finished.
- *
- * A screenshot matches when every pixel has a similar color in the reference shifted by at most [SHIFT_TOLERANCE_PX] along the stretch axis,
- * or a color between two neighboring pixels there. The device renders a few color levels differently after the stretch and a sub-pixel shift
- * blends edges of rows, while the stretch shifts the content by tens of pixels. A screenshot is stretched only when it matches neither
- * of the unstretched screens, because the screen after the stretch is not guaranteed to be identical to the one before.
+ * The content of a pulled container does not scroll, so every screenshot recorded during the stretch has to match the screen before the pull
+ * or after the stretch. A pixel matches when the reference shifted by at most [SHIFT_TOLERANCE_PX] along the stretch axis has a similar color
+ * there or between two neighbors, because the device renders a few color levels and sub-pixel shifts differently. The stretch shifts
+ * the content by tens of pixels.
  *
  * Pass `-e saveImages true` to store the screenshots of a failed test in the external files directory of the application.
  */
@@ -88,7 +84,7 @@ class StretchRecordingTest {
     private var changedAt = 0L
 
     /**
-     * Screenshots are compared in the background while it is set, so they do not have to be kept in memory.
+     * Set while screenshots are compared in the background, so they are not kept in memory.
      */
     @Volatile
     private var comparison: Comparison? = null
@@ -118,8 +114,7 @@ class StretchRecordingTest {
     fun setUp() {
         Assume.assumeTrue("The stretch overscroll effect exists since Android 12", Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
 
-        // EdgeEffect does not draw the stretch when animators are disabled, which test runners usually do. A skipped test would look like
-        // a passed one, so the test fails when animators can not be enabled.
+        // EdgeEffect does not stretch with disabled animators, so the test fails instead of passing without any stretch
         originalAnimatorDurationScale = shell("settings get global $ANIMATOR_DURATION_SCALE").trim()
         shell("settings put global $ANIMATOR_DURATION_SCALE 1")
         assertTrue("Animators can not be enabled, so the stretch is not drawn.", awaitAnimatorsEnabled())
@@ -240,10 +235,7 @@ class StretchRecordingTest {
 
             val lastWireframeTime = readLastWireframeTime()
 
-            /* Screenshots are recorded again once the stretch finishes, so a screenshot recorded during the hold means that the stretch finished
-             * before the touch ended. Compose sometimes releases the stretch right after the last move. The screenshot requested by the SDK can not
-             * be told apart from the ones requested by the test then and the touch release does not have to change the screen at all.
-             */
+            // Compose sometimes releases the stretch right after the last move, the screenshot requested by the SDK can not be verified then
             val isFinishedBeforeRelease = latestAt > pressedAt
 
             if (isFinishedBeforeRelease)
@@ -263,7 +255,7 @@ class StretchRecordingTest {
             if (!isStretchVisible)
                 saveImages(case, mapOf("device_before" to deviceBefore, "device_stretched" to deviceStretched))
 
-            // Old WebView, like WebView 91 of the Android 12 emulator image, does not pull its effects at all
+            // Old WebView (91 on the Android 12 emulator) does not pull its effects
             if (case == StretchCase.WEB_VIEW)
                 Assume.assumeTrue("[$case] WebView ${WebView.getCurrentWebViewPackage()?.versionName} does not draw the stretch.", isStretchVisible)
 
@@ -296,7 +288,7 @@ class StretchRecordingTest {
     }
 
     /**
-     * Returns the output of the command. Reading the output until the end waits for the command to finish.
+     * Reading the output until the end waits for the command.
      */
     private fun shell(command: String): String {
         val descriptor = instrumentation.uiAutomation.executeShellCommand(command)

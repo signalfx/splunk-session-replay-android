@@ -147,15 +147,13 @@ internal open class AndroidComposeViewDescriptor : ViewGroupDescriptor() {
      * MARK Because of Google's fix in v1.9.0. In AndroidOverscroll.android.kt on line 217 is check for HW acceleration,
      *  the edge effect is finished if the Canvas is not HW accelerated.
      *
-     * MARK Compose can not clear the stretch of a RenderNode, so it negates the stretch of the previous frame by negation effects, which are pulled
-     *  by the current distance at the end of each draw. Our draw runs after the input of the frame and before its recording, so it would pull
-     *  the negation by the distance which was not drawn yet and the stretch would never be cleared completely. All effects including negations
-     *  are disabled during our draw, so the draw does not change any of them.
+     * MARK Compose negates the stretch of the previous frame by negation effects pulled at the end of each draw, because it can not clear
+     *  the stretch of a RenderNode. Our draw would pull them by a distance which was not drawn yet and the stretch would never be cleared,
+     *  so all effects including negations are disabled during our draw.
      *
-     * MARK Since Compose v1.7 our draw records dirty layers (GraphicsLayerOwnerLayer.drawLayer calls updateDisplayList), so the next frame reuses
-     *  our recording. It is the same as the real one unless an effect is running, because the effects are disabled during our draw. Layers can
-     *  get dirty during our draw too, for example by measureAndLayout in AndroidComposeView.dispatchDraw. A disabled running effect writes
-     *  the redraw signal of its overscroll effect, see ComposeEdgeEffect. Compose before v1.8 restores the layers by DirtyLayersDepot.
+     * MARK Since v1.7 our draw records dirty layers (GraphicsLayerOwnerLayer.drawLayer calls updateDisplayList) and the next frame reuses them,
+     *  also the ones which got dirty during our draw (measureAndLayout in dispatchDraw). They differ from the real ones only while an effect
+     *  is running, so ComposeEdgeEffect invalidates them by the redraw signal. Before v1.8 DirtyLayersDepot restores them.
      */
     private inline fun drawWithEdgeEffectWorkaround(view: View, dirtyLayersDepot: Lazy<DirtyLayersDepot?>, rootNode: Any?, crossinline draw: () -> Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -181,9 +179,8 @@ internal open class AndroidComposeViewDescriptor : ViewGroupDescriptor() {
         workaroundEdgeEffectReflector.reflect {
             try {
                 when {
-                    /* MARK The element holds the effect only when it is passed by the caller, Modifier.verticalScroll(state) leaves it null
-                     *  and the node creates the effect by LocalOverscrollFactory. The node is ScrollingContainerNode in v1.8 - v1.9
-                     *  and ScrollableAreaNode since v1.10.
+                    /* MARK Read from the node, the element holds the effect only when the caller passes it (Modifier.verticalScroll(state)
+                     *  does not). The node is ScrollingContainerNode in v1.8 - v1.9 and ScrollableAreaNode since v1.10.
                      */
                     ComposeInfo.version >= VERSION_1_8 -> {
                         var node = layoutNode.get<Any>("nodes")?.get<Any>("head")
@@ -228,9 +225,8 @@ internal open class AndroidComposeViewDescriptor : ViewGroupDescriptor() {
                             true
                         }
                     }
-                    /* MARK LazyList holds the effect in its measure policy, Modifier.verticalScroll and other users of Modifier.overscroll hold it
-                     *  in DrawOverscrollModifier like since v1.4. The modifier is searched first, because the measure policy of other layouts
-                     *  has no such fields.
+                    /* MARK LazyList holds the effect in its measure policy, Modifier.overscroll in DrawOverscrollModifier like since v1.4.
+                     *  The modifier is searched first, because the measure policy lookup throws for other layouts.
                      */
                     ComposeInfo.version >= VERSION_1_2 -> {
                         layoutNode.get<Modifier>("modifier")?.all {

@@ -17,8 +17,11 @@ limitations under the License.
 package com.splunk.android.sr.testapp
 
 import android.animation.ValueAnimator
+import android.app.Activity
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.PixelFormat
 import android.graphics.PointF
 import android.graphics.Rect
 import android.os.Build
@@ -26,10 +29,17 @@ import android.os.ParcelFileDescriptor
 import android.os.StrictMode
 import android.os.SystemClock
 import android.util.Log as AndroidLog
+import android.view.Gravity
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewTreeObserver
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -62,12 +72,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * Edge cases of skipping screenshots while the stretch overscroll is on screen (Android 12+), found in the review of DEMRUM-3860:
- * 1. A stretched container which stays attached, but is moved out of the visible area, must not block screenshots.
- * 2. A Dialog dismissed during the stretch and shown again with the same decor view must not stay stretched in [StretchTracker].
+ * Edge cases of skipping screenshots while the stretch overscroll is on screen (Android 12+):
+ * 1. A stretched container moved out of the visible area, while it stays attached, must not block screenshots.
+ * 2. A Dialog dismissed during the stretch and shown again with the same decor view must not stay stretched.
  * 3. A screenshot created after a skipped one must be reported as changed, otherwise FrameCapturer drops it.
- *
- * And one found while verifying them: a stretched window must be skipped even when another window is updated in the same frame.
+ * 4. A removed window must not be kept by [StretchTracker].
+ * 5. A disabled [StretchTracker] must not do any work in the frames of windows registered before.
+ * 6. A stretched window must be skipped even when another window is updated in the same frame.
  *
  * Pass `-e saveImages true` to store the images of [stretchedDialogOverActivityIsNotRecorded] in the external files directory of the application.
  */
@@ -194,8 +205,7 @@ class StretchEdgeCaseTest {
     }
 
     /**
-     * Point 2: the window state of the decor view is kept after the Dialog is dismissed, its OnDrawListener stays at the dead ViewTreeObserver,
-     * so the state stays flagged when the Dialog is shown again without any scrolling container.
+     * Point 2: the Dialog is shown again without any scrolling container, so the first frame of the new attachment has to free it.
      */
     @Test
     fun dialogDismissedDuringStretchShownAgain() {
@@ -253,8 +263,7 @@ class StretchEdgeCaseTest {
     }
 
     /**
-     * The stretched Dialog is recorded together with the Activity below it. Both windows are updated by the requested frames, but only the Dialog
-     * is stretched, so every screenshot has to be skipped.
+     * Point 6: the Dialog and the Activity below it are both updated, but only the Dialog is stretched, so every screenshot has to be skipped.
      */
     @Test
     fun stretchedDialogOverActivityIsNotRecorded() {
@@ -287,6 +296,82 @@ class StretchEdgeCaseTest {
                     "last one is $leakedSimilarity% similar to the unstretched one, the device shows $deviceSimilarity%. $state",
                 leaked.isEmpty()
             )
+        }
+    }
+
+    /**
+     * Point 4: the observer of a removed window stays alive with leftover listeners referencing the root view, for example the one of
+     * FrameRateManager. Control: the same window without any scrolling container is not registered and it is collected.
+     */
+    @Test
+    fun removedWindowIsNotKeptByTracker() {
+        withScenario(StretchCase.RECYCLER_VIEW_START) { scenario ->
+            assertTrue("Nothing was recorded.", awaitScreenshot(0L, isRequestingFrames = true))
+
+            val activity = readActivity(scenario)
+
+            val control = addAndRemoveWindow(activity, withContainer = false)
+            val isControlCollected = awaitCollected(control.root)
+
+            val registered = addAndRemoveWindow(activity, withContainer = true)
+            val isRegisteredCollected = awaitCollected(registered.root)
+
+            // Shows the cause in the failure message
+            val isCollectedAfterObserverCleared = if (isRegisteredCollected) null else clearObserverOfWindowState(registered.root) && awaitCollected(registered.root)
+
+            val details = "without container: registered=${control.isRegistered}, collected=$isControlCollected; with RecyclerView: " +
+                "registered=${registered.isRegistered}, collected=$isRegisteredCollected, collected after WindowState.observer was cleared=" +
+                "$isCollectedAfterObserverCleared"
+            mark(StretchCase.RECYCLER_VIEW_START, details)
+
+            assertTrue("Inconclusive, the registration differs from the expected one. $details", !control.isRegistered && registered.isRegistered)
+            assertTrue("Inconclusive, the window which is not registered in StretchTracker is not collected either. $details", isControlCollected)
+            assertTrue("The root view of the removed window is kept. $details", isRegisteredCollected)
+        }
+    }
+
+    /**
+     * Point 5: disabled screenshots release the registered windows. Control: the window is registered again when they are enabled again.
+     */
+    @Test
+    fun disabledTrackerReleasesWindows() {
+        val case = StretchCase.RECYCLER_VIEW_START
+
+        withScenario(case) { scenario ->
+            assertTrue("[$case] Nothing was recorded.", awaitScreenshot(0L, isRequestingFrames = true))
+
+            val activity = readActivity(scenario)
+            val rootView = requireNotNull(readOnMainThread { activity.window.decorView })
+            val isRegistered = awaitRegistration(rootView)
+
+            // The state is held, so it can be checked after it is released
+            val state = readOnMainThread { readTrackerWindows().let { windows -> synchronized(windows) { windows[rootView] } } }
+
+            instrumentation.runOnMainSync { SessionReplay.instance.preferences.renderingMode = RenderingMode.WIREFRAME_ONLY }
+            val isDisabled = awaitUntil { !StretchTracker.isEnabled }
+
+            val isReleased = readOnMainThread { !isRegisteredInTracker(rootView) } == true
+            val before = state?.let { readField(it, "recordingId") }
+            val end = SystemClock.uptimeMillis() + HOLD_MS * 2
+
+            while (SystemClock.uptimeMillis() < end) {
+                instrumentation.runOnMainSync { rootView.invalidate() }
+                SystemClock.sleep(INVALIDATE_INTERVAL_MS)
+            }
+
+            val after = state?.let { readField(it, "recordingId") }
+
+            instrumentation.runOnMainSync { SessionReplay.instance.preferences.renderingMode = RenderingMode.NATIVE }
+            val isRegisteredAgain = awaitRegistration(rootView)
+
+            val details = "registered=$isRegistered, disabled=$isDisabled, released=$isReleased, recordings of the released state before=$before, " +
+                "after=$after, registered again=$isRegisteredAgain"
+            mark(case, details)
+
+            assertTrue("[$case] Inconclusive: $details", isRegistered && isDisabled && state != null && before != null)
+            assertTrue("[$case] The window is still tracked after the tracker was disabled. $details", isReleased)
+            assertTrue("[$case] The OnDrawListener of the released window still runs. $details", after == before)
+            assertTrue("[$case] The window is not tracked again after the tracker was enabled again. $details", isRegisteredAgain)
         }
     }
 
@@ -362,6 +447,119 @@ class StretchEdgeCaseTest {
         }
     }
 
+    private class AddedWindow(val root: WeakReference<View>, val isRegistered: Boolean)
+
+    /**
+     * Adds a window over the activity and removes it once it is registered in [StretchTracker]. Only the weak reference to its root view is kept.
+     */
+    private fun addAndRemoveWindow(activity: Activity, withContainer: Boolean): AddedWindow {
+        val holder = arrayOfNulls<View>(1)
+
+        instrumentation.runOnMainSync {
+            val root = FrameLayout(activity)
+            val content = if (withContainer) createRecyclerView(activity) else TextView(activity).apply { text = "No scrolling container" }
+            root.addView(content, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+            val params = WindowManager.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dpToPx(ADDED_WINDOW_HEIGHT_DP),
+                WindowManager.LayoutParams.TYPE_APPLICATION,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, // No reference from the input method
+                PixelFormat.OPAQUE
+            )
+            params.gravity = Gravity.BOTTOM
+
+            activity.windowManager.addView(root, params)
+            holder[0] = root
+        }
+
+        val reference = WeakReference(requireNotNull(holder[0]))
+
+        // The window without a container is never registered, so it is not awaited for long
+        val isRegistered = awaitRegistration(reference, if (withContainer) MAX_WAIT_MS else SHORT_HOLD_MS * 4)
+
+        instrumentation.runOnMainSync {
+            activity.windowManager.removeViewImmediate(holder[0])
+            holder[0] = null
+        }
+
+        holdAndRequestFrames(HOLD_MS)
+        return AddedWindow(reference, isRegistered)
+    }
+
+    private fun createRecyclerView(context: Context): RecyclerView {
+        return RecyclerView(context).apply {
+            layoutManager = LinearLayoutManager(context)
+            adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+                override fun getItemCount() = ADDED_WINDOW_ROW_COUNT
+
+                override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+                    return object : RecyclerView.ViewHolder(TextView(parent.context).apply { minHeight = dpToPx(ADDED_WINDOW_ROW_HEIGHT_DP) }) {}
+                }
+
+                override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+                    (holder.itemView as TextView).text = "Row $position"
+                }
+            }
+        }
+    }
+
+    private fun awaitRegistration(rootView: View): Boolean {
+        return awaitRegistration(WeakReference(rootView), MAX_WAIT_MS)
+    }
+
+    private fun awaitRegistration(reference: WeakReference<View>, timeout: Long): Boolean {
+        return awaitUntil(timeout) {
+            instrumentation.runOnMainSync { FrameCapturer.requestNewFrame() }
+            readOnMainThread { isRegisteredInTracker(reference.get()) } == true
+        }
+    }
+
+    private fun awaitCollected(reference: WeakReference<View>): Boolean {
+        val deadline = SystemClock.uptimeMillis() + GC_WAIT_MS
+
+        while (SystemClock.uptimeMillis() < deadline) {
+            instrumentation.runOnMainSync {} // Pending messages of the main thread can reference the window
+            Runtime.getRuntime().gc()
+            System.runFinalization()
+            Runtime.getRuntime().gc()
+
+            if (reference.get() == null)
+                return true
+
+            SystemClock.sleep(POLL_MS)
+        }
+
+        return false
+    }
+
+    private fun clearObserverOfWindowState(reference: WeakReference<View>): Boolean {
+        return readOnMainThread {
+            val view = reference.get() ?: return@readOnMainThread false
+            val windows = readTrackerWindows()
+            val state = synchronized(windows) { windows[view] } ?: return@readOnMainThread false
+
+            state.javaClass.getDeclaredField("observer").apply { isAccessible = true }.set(state, null)
+            true
+        } == true
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun readTrackerWindows(): MutableMap<View, Any> {
+        val field = StretchTracker::class.java.getDeclaredField("windows").apply { isAccessible = true }
+        return field.get(StretchTracker) as MutableMap<View, Any>
+    }
+
+    private fun isRegisteredInTracker(rootView: View?): Boolean {
+        rootView ?: return false
+        val windows = readTrackerWindows()
+        return synchronized(windows) { windows.containsKey(rootView) }
+    }
+
+    private fun readField(target: Any, name: String): Any? {
+        return readOnMainThread { target.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(target) }
+    }
+
     private fun nestedRowArea(content: Rect): Rect {
         return Rect(content.left, content.top, content.right, content.top + dpToPx(StretchActivity.NESTED_ROW_HEIGHT_DP))
     }
@@ -433,8 +631,8 @@ class StretchEdgeCaseTest {
         }
     }
 
-    private inline fun awaitUntil(condition: () -> Boolean): Boolean {
-        val deadline = SystemClock.uptimeMillis() + MAX_WAIT_MS
+    private inline fun awaitUntil(timeout: Long = MAX_WAIT_MS, condition: () -> Boolean): Boolean {
+        val deadline = SystemClock.uptimeMillis() + timeout
 
         while (SystemClock.uptimeMillis() < deadline) {
             if (condition())
@@ -514,7 +712,7 @@ class StretchEdgeCaseTest {
         val observer = read("observer") as ViewTreeObserver?
         val rootView = (read("rootViewReference") as WeakReference<*>).get() as View?
 
-        return "recording=${read("recordingId")}, flagged=${read("lastFlaggedId")}, synced=${read("syncedId")}, " +
+        return "recording=${read("recordingId")}, flagged=${read("lastFlaggedId")}, committed=${read("committedId")}, " +
             "observerAlive=${observer?.isAlive}, observerCurrent=${rootView?.viewTreeObserver === observer}, " +
             "containers=${(read("containers") as List<*>).size}, composeEffects=${(read("composeEffects") as List<*>).size}"
     }
@@ -644,6 +842,12 @@ class StretchEdgeCaseTest {
         const val POLL_MS = 250L
         const val HOLD_MS = 1_000L
         const val SHORT_HOLD_MS = 500L
+        const val GC_WAIT_MS = 5_000L
+        const val INVALIDATE_INTERVAL_MS = 50L
+
+        const val ADDED_WINDOW_HEIGHT_DP = 240f
+        const val ADDED_WINDOW_ROW_HEIGHT_DP = 48f
+        const val ADDED_WINDOW_ROW_COUNT = 30
 
         const val MOVE_STEPS = 40
         const val MOVE_STEP_MS = 25L

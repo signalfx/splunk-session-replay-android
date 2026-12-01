@@ -36,13 +36,10 @@ import com.splunk.rum.common.utils.dpToPx
 import kotlin.math.roundToInt
 
 /**
- * Shows the screenshot preview of the debugger in the top left corner and the wireframe preview in the top right corner during all tests.
- * Both have the minimal size of the slider in the debugger settings.
+ * Shows the screenshot and wireframe previews of the debugger in the top corners during all tests, at their minimal scale. The preferences are
+ * written before the application is created, because the debugger reads them in its ContentProvider, and restored when the tests finish.
  *
- * The debugger reads its preferences when its ContentProvider is created, so they are written before the application is created.
- * The previous preferences are restored when the tests finish.
- *
- * On devices with 16 KB memory pages, the page size compatibility dialog of the system is hidden before the tests, see [hidePageSizeCompatibilityDialog].
+ * Hides the page size compatibility dialog on devices with 16 KB memory pages, see [hidePageSizeCompatibilityDialog].
  */
 class SessionReplayTestRunner : AndroidJUnitRunner() {
 
@@ -92,10 +89,8 @@ class SessionReplayTestRunner : AndroidJUnitRunner() {
     }
 
     /**
-     * On devices with 16 KB memory pages, the system shows a compatibility dialog over every started activity of an app whose native libraries
-     * are not aligned to 16 KB, which is the case of CameraX in the test app. The dialog dims the screen and takes the input, so it would break
-     * every test. Its "Don't Show Again" button hides it until the app is uninstalled, which Gradle does after every run, so the button is
-     * pressed once before the tests. Any activity of the test app shows the dialog.
+     * The system shows the dialog over every activity, because the native libraries of CameraX are not aligned to 16 KB. It takes the input
+     * and would break every test, so its "Don't Show Again" button is pressed before the tests (Gradle uninstalls the app after every run).
      */
     private fun hidePageSizeCompatibilityDialog() {
         if (Os.sysconf(OsConstants._SC_PAGESIZE) != PAGE_SIZE_16_KB)
@@ -179,8 +174,8 @@ class SessionReplayTestRunner : AndroidJUnitRunner() {
         )
 
         /**
-         * Screen bounds of the debugger previews including their shadows. The previews are visible on the device, but they are not recorded,
-         * so tests comparing the device with the recording have to skip them.
+         * Screen bounds of the debugger previews including their shadows. They are visible on the device, but not recorded, so tests comparing
+         * the device with the recording skip them.
          */
         fun readPreviewBounds(instrumentation: Instrumentation): List<Rect> {
             val bounds = ArrayList<Rect>()

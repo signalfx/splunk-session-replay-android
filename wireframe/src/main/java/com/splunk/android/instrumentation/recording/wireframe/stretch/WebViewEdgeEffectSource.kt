@@ -28,22 +28,16 @@ import java.lang.reflect.Field
 import java.lang.reflect.Modifier
 
 /**
- * [EdgeEffect]s of Chromium WebView. WebView draws them in its onDraw like other scrolling containers, so the stretch is applied to its RenderNode.
+ * [EdgeEffect]s of Chromium WebView, which draws them in its onDraw like other containers. They are held by OverScrollGlow:
+ * - WebView.mProvider → AwContents → OverScrollGlow (WebView 91 – 134 at least)
+ * - WebView.mProvider → AwContents → AwOverScrollHelper → OverScrollGlow (WebView 149)
  *
- * The effects are held by OverScrollGlow, which is reachable from AwContents of the WebView provider:
- * - WebView.mProvider → AwContents → OverScrollGlow → EdgeEffects (WebView 91 – 134 at least)
- * - WebView.mProvider → AwContents → AwOverScrollHelper → OverScrollGlow → EdgeEffects (WebView 149)
+ * The WebView APK is obfuscated except a few classes like AwContents, so the path is found by field types: the shortest path of at most
+ * [MAX_GLOW_DEPTH] fields from AwContents to a class with EdgeEffect fields. It is resolved once per provider class, but the objects on it are
+ * read in every frame, because WebView.setOverScrollMode re-creates OverScrollGlow or removes it ([View.OVER_SCROLL_NEVER]). No hidden API
+ * restriction applies, WebView.mProvider is not restricted and the APK classes are not a part of the platform.
  *
- * The WebView APK is obfuscated except a few classes like AwContents, so the path is found by types of fields: the AwContents field
- * of the provider and the shortest path of at most [MAX_GLOW_DEPTH] fields from AwContents to a class with EdgeEffect fields. The path is
- * resolved once per provider class, but the objects on it are read in every frame, because WebView.setOverScrollMode re-creates OverScrollGlow
- * and [View.OVER_SCROLL_NEVER] removes it.
- *
- * WebView.mProvider is not restricted by the hidden API lists and classes of the WebView APK are not a part of the platform, so no hidden API
- * restriction applies.
- *
- * WebView is updated independently of the application, so the path can disappear in any version. The stretch of WebView is not detected then
- * and screenshots can contain it, so every failure is logged once with the WebView version, see [failureMessage].
+ * The path can disappear in any WebView update and the stretch is not detected then, so every failure is logged once with the WebView version.
  */
 internal class WebViewEdgeEffectSource private constructor(
     private val providerField: Field,
@@ -163,8 +157,7 @@ internal class WebViewEdgeEffectSource private constructor(
         }
 
         /**
-         * Message of a failure. Every failure is logged by [Logger.w1] or [Logger.e1] at its own call site, so it is logged only once
-         * even when it happens in every frame.
+         * Logged by [Logger.w1] or [Logger.e1], so each failure is logged once even when it happens in every frame.
          */
         private fun failureMessage(method: String, reason: String): String {
             return "$method() - stretch overscroll of WebView ${readWebViewVersion()} is not detected, screenshots can contain it: $reason"
@@ -251,7 +244,7 @@ internal class WebViewEdgeEffectSource private constructor(
         }
 
         /**
-         * A class with an unresolvable field type throws, it is skipped, because it is not on the path anyway.
+         * A class with an unresolvable field type throws, it is not on the path, so it is skipped.
          */
         private fun getInstanceFields(type: Class<*>): List<Field> {
             return try {
@@ -262,7 +255,7 @@ internal class WebViewEdgeEffectSource private constructor(
         }
 
         /**
-         * Classes of the WebView APK. Classes of the platform can not hold the effects of WebView and their fields can be restricted.
+         * Classes of the WebView APK. Platform classes can not hold the effects and their fields can be restricted.
          */
         private fun isWebViewClass(type: Class<*>): Boolean {
             return !type.isPrimitive && !type.isArray && !type.isInterface && type.classLoader !== bootClassLoader

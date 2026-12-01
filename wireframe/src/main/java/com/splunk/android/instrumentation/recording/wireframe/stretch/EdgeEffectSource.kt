@@ -24,7 +24,7 @@ import com.splunk.rum.common.utils.extensions.get
 import java.lang.reflect.Field
 
 /**
- * Reads the [EdgeEffect]s of a scrolling container. It is called in every frame, so it has to be cheap and must not allocate.
+ * Reads the [EdgeEffect]s of a scrolling container in every frame, so it must be cheap and must not allocate.
  */
 internal interface EdgeEffectSource {
 
@@ -35,7 +35,7 @@ internal interface EdgeEffectSource {
 }
 
 /**
- * [EdgeEffect]s held directly by fields of the scrolling container.
+ * [EdgeEffect]s held by fields of the container.
  */
 internal class FieldEdgeEffectSource(private val fields: Array<Field>) : EdgeEffectSource {
 

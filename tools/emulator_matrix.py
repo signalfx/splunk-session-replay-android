@@ -24,7 +24,7 @@ ADB = SDK / "platform-tools/adb"
 BOOT_TIMEOUT_S = 420
 SHUTDOWN_TIMEOUT_S = 60
 
-# Settings are stored in the user data of the AVD, so they are restored after the tests. Disabled animators disable EdgeEffect too.
+# Stored in the user data of the AVD, so they are restored after the tests. Disabled animators disable EdgeEffect too.
 ANIMATION_SCALES = ("window_animation_scale", "transition_animation_scale", "animator_duration_scale")
 
 def adb(*arguments, timeout=60):

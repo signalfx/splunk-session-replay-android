@@ -40,22 +40,17 @@ import java.lang.reflect.Method
 import java.util.WeakHashMap
 
 /**
- * Tracks the stretch overscroll effect (Android 12+) of scrolling containers per window.
+ * Tracks the stretch overscroll (Android 12+) of scrolling containers per window.
  *
- * The stretch is applied by HWUI to the RenderNode of a scrolling container, so it is a part of the window buffer read by PixelCopy,
- * while the sensitive masks are computed from unstretched positions of views. A screenshot must not be created from a buffer which can
- * contain the stretch.
+ * HWUI applies the stretch to the RenderNode of the container, so PixelCopy sees it, while sensitive masks use unstretched view positions.
+ * A screenshot must not be taken from a buffer which can contain the stretch.
  *
- * Every window with a known scrolling container counts its recordings in [ViewTreeObserver.OnDrawListener], which is dispatched just before
- * the view hierarchy is recorded and synced to RenderThread. A recording is flagged when any [EdgeEffect] of the window is running, because
- * [EdgeEffect.draw] applies the stretch only to a running effect and effects are pulled or absorbed before the recording starts.
+ * Each window counts its recordings in [ViewTreeObserver.OnDrawListener] and flags a recording when any of its [EdgeEffect]s is running.
+ * Recordings are confirmed by [ViewTreeObserver.registerFrameCommitCallback], because RenderThread can drop a synced frame and PixelCopy
+ * would return the previous buffer. The buffer is free of the stretch once a recording after the last flagged one is committed.
  *
- * PixelCopy is processed by RenderThread after all already synced frames are drawn, so the copied buffer is never older than the last synced
- * recording. The buffer is free of the stretch when neither the last synced recording nor any following recording is flagged. A synced frame
- * without a new buffer is not a problem, because any change of the stretch marks the RenderNode as dirty and a new buffer is always produced.
- *
- * Supported containers: RecyclerView (including ViewPager2), ViewPager, NestedScrollView, ScrollView, HorizontalScrollView, AbsListView
- * (ListView, GridView), Compose scrolling containers and Chromium WebView.
+ * Supported containers: RecyclerView (including ViewPager2), ViewPager, NestedScrollView, ScrollView, HorizontalScrollView, ListView, GridView,
+ * Compose and WebView.
  */
 object StretchTracker {
 
@@ -95,20 +90,26 @@ object StretchTracker {
     }
 
     /**
-     * Allows registration of new scrolling containers. It should be enabled only when screenshots are captured.
+     * Allows registration of new containers, enable it only when screenshots are captured. Disabling releases all tracked windows.
      */
     @Volatile
     var isEnabled = false
+        @MainThread
+        set(value) {
+            field = value
+
+            if (!value)
+                releaseWindows()
+        }
 
     /**
-     * Invoked on the main thread with the root view of a window whose stretch effect has just finished.
+     * Invoked on the main thread when the buffer of a window is free of the stretch again.
      */
     var onStretchFinished: ((rootView: View) -> Unit)? = null
 
     /**
-     * Captures the stretch state of a window. Thread safe.
-     *
-     * Take the snapshot just before the window is copied and check [Snapshot.isStillStretchFree] after the copy has finished.
+     * Captures the stretch state of a window. Thread safe. Take it just before the window is copied and check [Snapshot.isStillStretchFree]
+     * after the copy.
      */
     fun takeSnapshot(rootView: View): Snapshot {
         if (!isSupported)
@@ -116,9 +117,9 @@ object StretchTracker {
 
         val state = synchronized(windows) { windows[rootView] } ?: return Snapshot(rootView, null, NO_RECORDING, true)
 
-        val syncedId = state.syncedId
+        val committedId = state.committedId
         val lastFlaggedId = state.lastFlaggedId
-        val isStretchFree = state.isObserving && lastFlaggedId < syncedId
+        val isStretchFree = state.isObserving && lastFlaggedId < committedId
 
         return Snapshot(rootView, state, lastFlaggedId, isStretchFree)
     }
@@ -175,6 +176,16 @@ object StretchTracker {
         obtainWindowState(rootView).addContainer(rootView, view, source)
     }
 
+    private fun releaseWindows() {
+        if (!isSupported)
+            return
+
+        val states = synchronized(windows) { ArrayList(windows.values).also { windows.clear() } }
+
+        for (state in states)
+            state.release()
+    }
+
     @RequiresApi(Build.VERSION_CODES.S)
     private fun obtainWindowState(rootView: View): WindowState {
         val state = synchronized(windows) { windows.getOrPut(rootView) { WindowState(rootView) } }
@@ -202,8 +213,8 @@ object StretchTracker {
     }
 
     /**
-     * Fields are resolved once, because they are read in every frame. [com.splunk.rum.common.utils.reflector.Reflector] is not used, because its
-     * reflect block allocates a lambda on every call and a missing field would throw an exception in every frame.
+     * Resolved once, because the fields are read in every frame. [com.splunk.rum.common.utils.reflector.Reflector] would allocate on every call
+     * and throw in every frame for a missing field.
      */
     private fun resolveEdgeEffectFields(className: String, vararg fieldNames: String): EdgeEffectSource? {
         val clazz = className.toClass() ?: return null
@@ -217,9 +228,8 @@ object StretchTracker {
     }
 
     /**
-     * Framework containers hide their EdgeEffect fields with maxTargetSdk P, so reflection of the application is denied. The fields are public,
-     * so [Property.of] finds them by [Class.getField], which is called by the platform and so it is allowed. A denied lookup throws
-     * [android.util.NoSuchPropertyException] and the container stays unsupported.
+     * The EdgeEffect fields of framework containers are hidden API (maxTargetSdk P), so reflection of the application is denied. They are public,
+     * so [Property.of] reads them, because the platform calls [Class.getField] itself. A denied lookup leaves the container unsupported.
      */
     private fun resolveEdgeEffectProperties(clazz: Class<out View>, vararg fieldNames: String): EdgeEffectSource? {
         return try {
@@ -237,13 +247,13 @@ object StretchTracker {
         private val state: WindowState?,
         private val lastFlaggedId: Long,
         /**
-         * True when the window buffer can not contain any stretch at the moment of the snapshot.
+         * True when the window buffer could not contain the stretch when the snapshot was taken.
          */
         val isStretchFree: Boolean
     ) {
 
         /**
-         * True when the window buffer could not contain any stretch since the snapshot was taken. Thread safe.
+         * True when the window buffer could not contain the stretch since the snapshot was taken. Thread safe.
          */
         fun isStillStretchFree(): Boolean {
             return isStillStretchFree(this, rootView, state, lastFlaggedId)
@@ -263,28 +273,32 @@ object StretchTracker {
     }
 
     /**
-     * The root view can be added to the window manager again, for example the decor view of a dismissed Dialog when it is shown again.
-     * Every attachment has its own ViewTreeObserver, so the state follows the attachments of the root view, otherwise it would stay frozen
-     * at the last recording of the previous attachment.
+     * Follows the attachments of the root view, because every attachment has its own ViewTreeObserver (a Dialog shown again reuses its decor
+     * view). The observer of a detached window is released, it stays alive with leftover listeners referencing the root view, for example
+     * the one of FrameRateManager, which would leak the root view through [windows].
      */
     @RequiresApi(Build.VERSION_CODES.S)
-    internal class WindowState(rootView: View) : ViewTreeObserver.OnDrawListener, View.OnAttachStateChangeListener {
+    internal class WindowState(rootView: View) : ViewTreeObserver.OnPreDrawListener, ViewTreeObserver.OnDrawListener, View.OnAttachStateChangeListener {
 
         private val rootViewReference = WeakReference(rootView)
 
-        // Lists are iterated by index in every frame, so no iterator is allocated. They are small, so the linear search is cheap.
+        // Small lists iterated by index in every frame, so nothing is allocated
         private val containers = ArrayList<ContainerEntry>(INITIAL_CAPACITY)
         private val composeEffects = ArrayList<ComposeEffectEntry>(INITIAL_CAPACITY)
 
         @Volatile
         private var observer: ViewTreeObserver? = null
-        private var isSyncPosted = false
+
+        /**
+         * Commit callback waiting for the next frame, its recording id is assigned in the draw of that frame.
+         */
+        private var registeredCommit: CommitCallback? = null
 
         val isObserving: Boolean
             get() = observer?.isAlive == true
 
         /**
-         * Id of the last recording which has started. Written on the main thread only.
+         * Id of the last started recording, written on the main thread only.
          */
         @Volatile
         var recordingId = 0L
@@ -298,16 +312,11 @@ object StretchTracker {
             private set
 
         /**
-         * Id of the last recording which is surely synced to RenderThread.
+         * Id of the last recording submitted to the swap chain.
          */
         @Volatile
-        var syncedId = 0L
+        var committedId = 0L
             private set
-
-        private val syncRunnable = Runnable {
-            isSyncPosted = false
-            syncedId = recordingId
-        }
 
         private val stretchFinishedRunnable = Runnable {
             val rootView = rootViewReference.get() ?: return@Runnable
@@ -322,17 +331,33 @@ object StretchTracker {
             attach(view)
         }
 
-        override fun onViewDetachedFromWindow(view: View) {}
+        override fun onViewDetachedFromWindow(view: View) {
+            detach()
+        }
 
+        /**
+         * A detached root view is attached later by [onViewAttachedToWindow]. Its floating observer would be merged on attachment, so the listeners
+         * would be added twice.
+         */
         fun attach(rootView: View) {
+            if (!rootView.isAttachedToWindow)
+                return
+
             val currentObserver = rootView.viewTreeObserver
 
             if (currentObserver === observer && currentObserver.isAlive)
                 return
 
+            detach()
+
             try {
+                currentObserver.addOnPreDrawListener(this)
                 currentObserver.addOnDrawListener(this)
             } catch (e: IllegalStateException) {
+                // A dead observer, or addOnDrawListener during the draw dispatch after OnPreDrawListener was added
+                if (currentObserver.isAlive)
+                    currentObserver.removeOnPreDrawListener(this)
+
                 Logger.e1(TAG, "attach", e)
                 return
             }
@@ -341,6 +366,37 @@ object StretchTracker {
 
             if (isStretchActive(rootView))
                 flagLastRecording()
+        }
+
+        /**
+         * Stops tracking the window for good.
+         */
+        fun release() {
+            rootViewReference.get()?.removeOnAttachStateChangeListener(this)
+            detach()
+            containers.clear()
+            composeEffects.clear()
+        }
+
+        private fun detach() {
+            val currentObserver = observer ?: return
+            val commit = registeredCommit
+
+            observer = null
+            registeredCommit = null
+
+            if (!currentObserver.isAlive)
+                return
+
+            try {
+                currentObserver.removeOnPreDrawListener(this)
+                currentObserver.removeOnDrawListener(this)
+
+                if (commit != null)
+                    currentObserver.unregisterFrameCommitCallback(commit)
+            } catch (e: IllegalStateException) {
+                Logger.e1(TAG, "detach", e) // Released anyway, so it can not leak the root view
+            }
         }
 
         fun addContainer(rootView: View, view: View, edgeEffects: EdgeEffectSource) {
@@ -384,38 +440,88 @@ object StretchTracker {
                 flagLastRecording()
         }
 
+        /**
+         * The commit callback registered here is captured by this frame. Registered in [onDraw], it would wait for the next drawn frame, which may
+         * never come for a static window.
+         */
+        override fun onPreDraw(): Boolean {
+            if (isMainThread() && lastFlaggedId >= committedId)
+                requestCommit()
+
+            return true
+        }
+
         override fun onDraw() {
             if (!isMainThread())
                 return
 
             val rootView = rootViewReference.get() ?: return
-            val previousId = recordingId
-            val id = previousId + 1
-            val wasPreviousFlagged = lastFlaggedId == previousId
+            val id = recordingId + 1
 
             if (isStretchActive(rootView))
                 lastFlaggedId = id
 
             recordingId = id
 
-            if (lastFlaggedId >= syncedId)
-                requestSync()
-
-            if (wasPreviousFlagged && lastFlaggedId != id)
-                handler.post(stretchFinishedRunnable)
+            // The registered callback was captured by this frame
+            registeredCommit?.let {
+                it.recordingId = id
+                registeredCommit = null
+            }
         }
 
         private fun flagLastRecording() {
             lastFlaggedId = recordingId
-            requestSync()
+            requestCommit()
         }
 
-        private fun requestSync() {
-            if (isSyncPosted)
+        /**
+         * ViewRootImpl captures commit callbacks in performDraw, after OnPreDrawListener and before OnDrawListener. Allocated only while
+         * a flagged recording waits for its commit.
+         */
+        private fun requestCommit() {
+            if (registeredCommit != null)
                 return
 
-            isSyncPosted = true
-            handler.post(syncRunnable)
+            val currentObserver = observer?.takeIf { it.isAlive } ?: return
+            val commit = CommitCallback()
+
+            try {
+                currentObserver.registerFrameCommitCallback(commit)
+            } catch (e: IllegalStateException) {
+                Logger.e1(TAG, "requestCommit", e)
+                return
+            }
+
+            registeredCommit = commit
+        }
+
+        /**
+         * Requests the skipped screenshot again once a recording after the last flagged one is committed.
+         */
+        private fun onCommitted(commit: CommitCallback) {
+            val id = commit.recordingId
+
+            if (id == NO_RECORDING || id <= committedId)
+                return
+
+            val wasStretched = lastFlaggedId >= committedId
+            committedId = id
+
+            if (wasStretched && lastFlaggedId < id)
+                handler.post(stretchFinishedRunnable)
+        }
+
+        /**
+         * Invoked on the main thread once the frame which captured it was submitted to the swap chain.
+         */
+        private inner class CommitCallback : Runnable {
+
+            var recordingId = NO_RECORDING
+
+            override fun run() {
+                onCommitted(this)
+            }
         }
 
         private fun isStretchActive(rootView: View): Boolean {
@@ -443,16 +549,15 @@ object StretchTracker {
         }
 
         /**
-         * Effects are updated only during draw, so the effect of a hidden container would never finish and block screenshots forever.
-         * Effects are checked first, because they are usually finished and walking up the view hierarchy is more expensive.
+         * A hidden container does not draw, so its effect would never finish. The effects are checked first, they are cheaper than walking up
+         * the hierarchy.
          */
         private fun isContainerStretching(rootView: View, view: View, edgeEffects: EdgeEffectSource): Boolean {
             return edgeEffects.hasRunningEdgeEffect(view) && isShownInWindow(rootView, view)
         }
 
         /**
-         * Compose does not finish effects when the scrolling container leaves the composition or the visible area, so the layout node has
-         * to be drawn.
+         * Compose does not finish the effect of a container which left the composition or the visible area, so the layout node has to be drawn.
          */
         private fun isComposeEffectStretching(rootView: View, effect: ComposeEdgeEffect, entry: ComposeEffectEntry): Boolean {
             if (!effect.isRunning)
@@ -464,8 +569,11 @@ object StretchTracker {
             return isShownInWindow(rootView, hostView) && LayoutNodeReflection.isDrawn(layoutNode)
         }
 
+        /**
+         * A software rendered window has no stretch (EdgeEffect ends it immediately) and no commit callbacks.
+         */
         private fun isShownInWindow(rootView: View, view: View): Boolean {
-            return view.isAttachedToWindow && view.isShown && view.rootView === rootView
+            return view.isAttachedToWindow && view.isShown && view.rootView === rootView && rootView.isHardwareAccelerated
         }
     }
 
@@ -488,11 +596,8 @@ object StretchTracker {
         private var isDeactivatedField: Field? = null
 
         /**
-         * A layout node is drawn when it is attached, placed and not deactivated. A lazy layout keeps the items scrolled out of the visible
-         * area attached in its reuse pool, but they are not placed (and deactivated since Compose 1.6), so their effects are not drawn
-         * and they would never finish.
-         *
-         * Unknown state is reported as drawn, so the stretch is not missed.
+         * Attached, placed and not deactivated. Items scrolled out of a lazy layout stay attached in its reuse pool, but they are not placed
+         * (and deactivated since Compose 1.6), so their effects would never finish. Unknown state counts as drawn, so no stretch is missed.
          */
         fun isDrawn(layoutNode: Any): Boolean {
             if (!isResolved) {
