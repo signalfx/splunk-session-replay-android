@@ -24,13 +24,13 @@ import androidx.compose.ui.CombinedModifier
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputFilter
 import androidx.compose.ui.input.pointer.PointerInputModifier
 import androidx.compose.ui.modifier.ModifierLocalConsumer
 import androidx.compose.ui.modifier.ModifierLocalReadScope
 import androidx.compose.ui.unit.IntSize
 import com.splunk.rum.common.logger.Logger
-import com.splunk.rum.common.utils.extensions.anyFast
 import com.splunk.rum.common.utils.extensions.findField
 import com.splunk.rum.common.utils.extensions.findMethod
 import com.splunk.rum.common.utils.extensions.get
@@ -277,25 +277,39 @@ class PointerInputObserverInjectorModifier(
 
         lateinit var pairedObserver: PointerInputObserverModifier
 
-        var isConsumed: Boolean? = null
+        /**
+         * Consumed changes of the last event. A change can not be unconsumed, so differing counts mean that the element between the observers
+         * consumed some change.
+         */
+        var consumedCount: Int? = null
 
         override val pointerInputFilter: PointerInputFilter = object : PointerInputFilter() {
             override fun onPointerEvent(pointerEvent: PointerEvent, pass: PointerEventPass, bounds: IntSize) {
-                isConsumed = pointerEvent.changes.anyFast { it.isConsumed }
+                consumedCount = countConsumed(pointerEvent.changes)
 
-                if (pairedObserver.isConsumed != null) {
-                    if (pass == PointerEventPass.Main && isConsumed != pairedObserver.isConsumed) {
+                if (pairedObserver.consumedCount != null) {
+                    if (pass == PointerEventPass.Main && consumedCount != pairedObserver.consumedCount) {
                         targetElementHolder.elementHash = elementHash
                         targetElementHolder.positionInList = positionInList
                     }
 
-                    pairedObserver.isConsumed = null
+                    pairedObserver.consumedCount = null
                 }
             }
 
             override fun onCancel() {
-                isConsumed = false
+                consumedCount = 0
             }
+        }
+
+        private fun countConsumed(changes: List<PointerInputChange>): Int {
+            var count = 0
+
+            for (i in changes.indices)
+                if (changes[i].isConsumed)
+                    count++
+
+            return count
         }
     }
 }

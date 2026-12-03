@@ -61,13 +61,18 @@ internal class FrameRateManager {
     }
 
     fun requestNewFrame(view: View?) {
-        lastCaptureTime = 0L
+        if (view != null) {
+            val rootView = view.rootView
 
-        if (view != null)
-            pendingChangedViews += view.rootView
-        else
+            if (rootView !in RootViewObserver.views)
+                return
+
+            pendingChangedViews += rootView
+        } else
             for (view in RootViewObserver.views)
                 pendingChangedViews += view
+
+        lastCaptureTime = 0L
     }
 
     private val activityLifecycleCallbacks = object : ActivityLifecycleCallbacksAdapter {

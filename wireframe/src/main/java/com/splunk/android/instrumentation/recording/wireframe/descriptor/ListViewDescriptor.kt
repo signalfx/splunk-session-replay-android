@@ -16,9 +16,20 @@ limitations under the License.
 
 package com.splunk.android.instrumentation.recording.wireframe.descriptor
 
+import android.graphics.Rect
+import android.view.View
 import android.widget.ListView
+import com.splunk.android.instrumentation.recording.wireframe.model.Wireframe.Frame.Scene.Window
+import com.splunk.android.instrumentation.recording.wireframe.stretch.StretchTracker
+import com.splunk.android.instrumentation.recording.wireframe.util.FragmentConsumer
+import com.splunk.android.instrumentation.recording.wireframe.util.ViewConsumer
 
 internal open class ListViewDescriptor : ViewGroupDescriptor() {
 
     override val intendedClass: Class<*>? = ListView::class.java
+
+    override fun describe(view: View, viewRect: Rect, clipRect: Rect, parentScaleX: Float, parentScaleY: Float, isParentSensitive: Boolean?, viewConsumer: ViewConsumer, fragmentConsumer: FragmentConsumer): Window.View {
+        StretchTracker.registerAbsListView(view)
+        return super.describe(view, viewRect, clipRect, parentScaleX, parentScaleY, isParentSensitive, viewConsumer, fragmentConsumer)
+    }
 }

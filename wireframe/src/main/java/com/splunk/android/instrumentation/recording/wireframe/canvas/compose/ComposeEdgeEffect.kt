@@ -22,6 +22,7 @@ import android.graphics.Canvas
 import android.os.Build
 import android.widget.EdgeEffect
 import androidx.annotation.RequiresApi
+import androidx.compose.runtime.MutableState
 import com.splunk.android.instrumentation.recording.wireframe.canvas.SkeletonCanvas
 import com.splunk.android.instrumentation.recording.wireframe.extension.unwrap
 
@@ -31,12 +32,24 @@ internal class ComposeEdgeEffect(
     private val effect: EdgeEffect
 ) : EdgeEffect(context) {
 
+    val isRunning: Boolean
+        get() = !effect.isFinished
+
+    /**
+     * Redraw signal of the owning overscroll effect, since Compose v1.8.
+     */
+    var redrawSignal: MutableState<Unit>? = null
+
     override fun setSize(width: Int, height: Int) {
         effect.setSize(width, height)
     }
 
     override fun isFinished(): Boolean {
-        return !isEffectGloballyEnabled || effect.isFinished
+        if (isEffectGloballyEnabled)
+            return effect.isFinished
+
+        requestRedrawIfRunning()
+        return true
     }
 
     override fun finish() {
@@ -59,7 +72,11 @@ internal class ComposeEdgeEffect(
     }
 
     override fun getDistance(): Float {
-        return if (isEffectGloballyEnabled) effect.distance else 0f
+        if (isEffectGloballyEnabled)
+            return effect.distance
+
+        requestRedrawIfRunning()
+        return 0f
     }
 
     override fun onRelease() {
@@ -93,6 +110,15 @@ internal class ComposeEdgeEffect(
             return !isFinished
 
         return effect.draw(canvas)
+    }
+
+    /* MARK Our draw skips the disabled effect and the next frame reuses the layer recorded by our draw. Compose requests the next draw only after
+     *  drawing a running effect, so the effect would never finish and StretchTracker would block screenshots. Writing the signal like Compose
+     *  does invalidates the layer again. Before v1.8 the layers are restored by DirtyLayersDepot.
+     */
+    private fun requestRedrawIfRunning() {
+        if (!effect.isFinished)
+            redrawSignal?.value = Unit
     }
 
     override fun getMaxHeight(): Int {

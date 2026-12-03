@@ -22,6 +22,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.appcompat.app.AlertDialog
 import com.splunk.rum.common.utils.extensions.ciscoId
 import com.splunk.rum.common.utils.extensions.toRect
 import com.splunk.android.instrumentation.recording.core.api.RecordingMask
@@ -52,6 +53,8 @@ import com.splunk.android.sr.testapp.ui.screenshot.AnimationFragment
 import com.splunk.android.sr.testapp.ui.screenshot.ScreenshotRegionsFragment
 import com.splunk.android.sr.testapp.ui.screenshot.ScreenshotViewsFragment
 import com.splunk.android.sr.testapp.ui.slowrendering.SlowRenderingFragment
+import com.splunk.android.sr.testapp.ui.stretch.StretchActivity
+import com.splunk.android.sr.testapp.ui.stretch.StretchCase
 import com.splunk.android.sr.testapp.ui.systembars.SystemBarsActivity
 import com.splunk.android.sr.testapp.ui.wireframe.BridgeInterfaceFragment
 import com.splunk.android.sr.testapp.ui.wireframe.CollapsingLayoutFragment
@@ -77,6 +80,7 @@ class MenuFragment : BaseFragment<FragmentMenuBinding>() {
         viewBinding.screenshotMasks.setOnClickListener(onClickListener)
         viewBinding.screenshotDimDialog.setOnClickListener(onClickListener)
         viewBinding.screenshotSystemBars.setOnClickListener(onClickListener)
+        viewBinding.screenshotStretch.setOnClickListener(onClickListener)
         viewBinding.screenshotFragmentAnimationNone.setOnClickListener(onClickListener)
         viewBinding.screenshotFragmentAnimationFade1.setOnClickListener(onClickListener)
         viewBinding.screenshotFragmentAnimationFade2.setOnClickListener(onClickListener)
@@ -133,6 +137,15 @@ class MenuFragment : BaseFragment<FragmentMenuBinding>() {
             null
     }
 
+    private fun showStretchCases() {
+        val cases = StretchCase.values()
+
+        AlertDialog.Builder(requireContext())
+            .setTitle(R.string.menu_screenshot_stretch)
+            .setItems(cases.map { it.title }.toTypedArray()) { _, which -> startActivity(StretchActivity.createIntent(requireContext(), cases[which])) }
+            .show()
+    }
+
     private val onClickListener = View.OnClickListener {
         when (it.id) {
             viewBinding.changeRecordingMode.id -> {
@@ -151,6 +164,8 @@ class MenuFragment : BaseFragment<FragmentMenuBinding>() {
                 ActivityLaunchingDialog.show(requireContext())
             viewBinding.screenshotSystemBars.id ->
                 navigateTo(SystemBarsActivity::class)
+            viewBinding.screenshotStretch.id ->
+                showStretchCases()
             viewBinding.screenshotFragmentAnimationNone.id ->
                 navigateTo(AnimationFragment())
             viewBinding.screenshotFragmentAnimationFade1.id ->

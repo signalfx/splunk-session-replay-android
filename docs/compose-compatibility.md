@@ -48,3 +48,8 @@ that the text is not recorded.
 
 The two test methods assert the opposite for the same string, which makes them a negative control for each other. If the reflection
 silently stops working, `textFieldsAreSensitiveByDefault` fails because the placeholder leaks into the wireframe.
+
+`StretchRecordingTest` pulls a `LazyColumn` and a `Column` with `Modifier.verticalScroll` over their top edge. It asserts that no screenshot
+with the stretch overscroll effect is recorded and that a screenshot is recorded again once the stretch finishes. Since Compose 1.8 the two
+containers obtain their overscroll effect differently, so both are tested. The stretch exists since Android 12, so the Compose matrix has to
+run on API 31+ to verify it, the tests are skipped on older devices.

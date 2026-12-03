@@ -17,9 +17,14 @@ limitations under the License.
 package com.splunk.android.instrumentation.recording.wireframe.descriptor.lib.core
 
 import android.graphics.Point
+import android.graphics.Rect
 import android.view.View
 import com.splunk.rum.common.utils.extensions.toClass
 import com.splunk.android.instrumentation.recording.wireframe.descriptor.ViewGroupDescriptor
+import com.splunk.android.instrumentation.recording.wireframe.model.Wireframe.Frame.Scene.Window
+import com.splunk.android.instrumentation.recording.wireframe.stretch.StretchTracker
+import com.splunk.android.instrumentation.recording.wireframe.util.FragmentConsumer
+import com.splunk.android.instrumentation.recording.wireframe.util.ViewConsumer
 
 /* FIXME
  *  - Check support library
@@ -27,6 +32,11 @@ import com.splunk.android.instrumentation.recording.wireframe.descriptor.ViewGro
 internal open class NestedScrollViewDescriptor : ViewGroupDescriptor() {
 
     override val intendedClass: Class<*>? = "androidx.core.widget.NestedScrollView".toClass()
+
+    override fun describe(view: View, viewRect: Rect, clipRect: Rect, parentScaleX: Float, parentScaleY: Float, isParentSensitive: Boolean?, viewConsumer: ViewConsumer, fragmentConsumer: FragmentConsumer): Window.View {
+        StretchTracker.registerNestedScrollView(view)
+        return super.describe(view, viewRect, clipRect, parentScaleX, parentScaleY, isParentSensitive, viewConsumer, fragmentConsumer)
+    }
 
     override fun getExtractionMode(view: View): ExtractionMode {
         return ExtractionMode.TRAVERSE

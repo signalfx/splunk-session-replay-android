@@ -29,6 +29,27 @@
     final androidx.recyclerview.widget.RecyclerView$State mState;
 }
 
+# StretchTracker
+-keepclassmembers class androidx.recyclerview.widget.RecyclerView {
+    android.widget.EdgeEffect mLeftGlow;
+    android.widget.EdgeEffect mTopGlow;
+    android.widget.EdgeEffect mRightGlow;
+    android.widget.EdgeEffect mBottomGlow;
+}
+
+-keepnames class androidx.core.widget.NestedScrollView
+
+-keepclassmembers class androidx.core.widget.NestedScrollView {
+    android.widget.EdgeEffect mEdgeGlowTop;
+    android.widget.EdgeEffect mEdgeGlowBottom;
+}
+
+-keepclassmembers class androidx.compose.ui.node.LayoutNode {
+    androidx.compose.ui.node.Owner owner;
+    boolean isPlaced();
+    boolean isDeactivated; #v1.6+
+}
+
 # DrawerLayoutDescriptor
 -keepnames class androidx.drawerlayout.widget.DrawerLayout
 
@@ -159,6 +180,8 @@
 
 -keepclassmembers class androidx.viewpager.widget.ViewPager {
     private final java.util.ArrayList mItems;
+    private android.widget.EdgeEffect mLeftEdge;
+    private android.widget.EdgeEffect mRightEdge;
 }
 
 -keepclassmembers class androidx.viewpager.widget.ViewPager$ItemInfo {
@@ -175,6 +198,7 @@
 
 -keepclassmembers class androidx.compose.ui.platform.AndroidComposeView {
     private final java.util.List dirtyLayers;
+    private final androidx.collection.MutableObjectList dirtyLayers; #v1.10+
     private final androidx.compose.ui.node.LayoutNode root;
 }
 
@@ -228,6 +252,10 @@
     private final android.widget.EdgeEffect bottomEffect;
     private final android.widget.EdgeEffect leftEffect;
     private final android.widget.EdgeEffect rightEffect;
+    private final android.widget.EdgeEffect topEffectNegation;
+    private final android.widget.EdgeEffect bottomEffectNegation;
+    private final android.widget.EdgeEffect leftEffectNegation;
+    private final android.widget.EdgeEffect rightEffectNegation;
 }
 
 -keepclassmembers class androidx.compose.ui.node.MutableVectorWithMutationTracking {
@@ -252,20 +280,23 @@
     boolean none();
 }
 
--keepnames class androidx.compose.foundation.ScrollableAreaElement
+-keepnames class androidx.compose.foundation.ScrollingContainerNode #v1.8 - v1.9
 
--keepclassmembers class androidx.compose.foundation.ScrollableAreaElement {
-    androidx.compose.foundation.OverscrollEffect overscrollEffect;
+-keepclassmembers class androidx.compose.foundation.ScrollingContainerNode {
+    androidx.compose.foundation.OverscrollEffect getOverscrollEffect();
+}
+
+-keepnames class androidx.compose.foundation.ScrollableAreaNode #v1.10+
+
+-keepclassmembers class androidx.compose.foundation.ScrollableAreaNode {
+    androidx.compose.foundation.OverscrollEffect getOverscrollEffect();
 }
 
 -keepnames class androidx.compose.foundation.AndroidEdgeEffectOverscrollEffect
 
 -keepclassmembers class androidx.compose.foundation.AndroidEdgeEffectOverscrollEffect {
     androidx.compose.foundation.EdgeEffectWrapper edgeEffectWrapper;
-}
-
--keepclassmembers class androidx.compose.foundation.ScrollingContainerElement {
-    androidx.compose.foundation.OverscrollEffect overscrollEffect;
+    androidx.compose.runtime.MutableState redrawSignal; #v1.8+
 }
 
 -keepclassmembers class androidx.compose.foundation.EdgeEffectWrapper {

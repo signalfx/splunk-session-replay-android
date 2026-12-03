@@ -16,12 +16,12 @@ limitations under the License.
 
 package com.splunk.android.instrumentation.recording.wireframe.descriptor.lib.compose
 
-import android.content.Context
 import android.graphics.Rect
 import android.os.Build
 import android.view.View
 import android.widget.EdgeEffect
 import androidx.annotation.RequiresApi
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collection.MutableVector
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.MeasurePolicy
@@ -30,16 +30,15 @@ import com.splunk.android.instrumentation.recording.wireframe.canvas.compose.Com
 import com.splunk.android.instrumentation.recording.wireframe.descriptor.ViewGroupDescriptor
 import com.splunk.android.instrumentation.recording.wireframe.extension.WireframeView
 import com.splunk.android.instrumentation.recording.wireframe.model.Wireframe
+import com.splunk.android.instrumentation.recording.wireframe.stretch.StretchTracker
 import com.splunk.android.instrumentation.recording.wireframe.util.ComposeInfo
 import com.splunk.android.instrumentation.recording.wireframe.util.ComposeTextFieldSensitivity
 import com.splunk.android.instrumentation.recording.wireframe.util.FragmentConsumer
-import com.splunk.android.instrumentation.recording.wireframe.util.VERSION_1_10
 import com.splunk.android.instrumentation.recording.wireframe.util.VERSION_1_2
 import com.splunk.android.instrumentation.recording.wireframe.util.VERSION_1_3
 import com.splunk.android.instrumentation.recording.wireframe.util.VERSION_1_4
 import com.splunk.android.instrumentation.recording.wireframe.util.VERSION_1_7
 import com.splunk.android.instrumentation.recording.wireframe.util.VERSION_1_8
-import com.splunk.android.instrumentation.recording.wireframe.util.VERSION_1_9
 import com.splunk.android.instrumentation.recording.wireframe.util.ViewConsumer
 import com.splunk.rum.common.logger.Logger
 import com.splunk.rum.common.utils.MutableListObserver
@@ -83,7 +82,7 @@ import com.splunk.rum.common.utils.reflector.Reflector
 @RequiresApi(Build.VERSION_CODES.KITKAT)
 internal open class AndroidComposeViewDescriptor : ViewGroupDescriptor() {
 
-    private val workaroundEdgeEffectReflector = Reflector(4, 0, 0)
+    private val workaroundEdgeEffectReflector = Reflector(5, 0, 1)
     private var wrapOverscrollEffectsReflector: Reflector? = null
 
     private val findSharedBoundsReflector = Reflector(3, 0, 1)
@@ -147,62 +146,71 @@ internal open class AndroidComposeViewDescriptor : ViewGroupDescriptor() {
      *
      * MARK Because of Google's fix in v1.9.0. In AndroidOverscroll.android.kt on line 217 is check for HW acceleration,
      *  the edge effect is finished if the Canvas is not HW accelerated.
+     *
+     * MARK Compose negates the stretch of the previous frame by negation effects pulled at the end of each draw, because it can not clear
+     *  the stretch of a RenderNode. Our draw would pull them by a distance which was not drawn yet and the stretch would never be cleared,
+     *  so all effects including negations are disabled during our draw.
+     *
+     * MARK Since v1.7 our draw records dirty layers (GraphicsLayerOwnerLayer.drawLayer calls updateDisplayList) and the next frame reuses them,
+     *  also the ones which got dirty during our draw (measureAndLayout in dispatchDraw). They differ from the real ones only while an effect
+     *  is running, so ComposeEdgeEffect invalidates them by the redraw signal. Before v1.8 DirtyLayersDepot restores them.
      */
     private inline fun drawWithEdgeEffectWorkaround(view: View, dirtyLayersDepot: Lazy<DirtyLayersDepot?>, rootNode: Any?, crossinline draw: () -> Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val dirtyLayersDepot = if (ComposeInfo.version < VERSION_1_8) dirtyLayersDepot.value else null
 
             if (dirtyLayersDepot?.isNotEmpty() ?: !isDirtyLayersEmpty(view))
-                workaroundEdgeEffect(view.context, rootNode)
+                workaroundEdgeEffect(view, StretchTracker.obtainComposeRegistration(view), rootNode)
 
-            if (ComposeInfo.version >= VERSION_1_7)
+            if (ComposeInfo.version >= VERSION_1_2)
                 ComposeEdgeEffect.isEffectGloballyEnabled = false
         }
 
-        draw()
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ComposeInfo.version >= VERSION_1_7)
-            ComposeEdgeEffect.isEffectGloballyEnabled = true
+        try {
+            draw()
+        } finally {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ComposeInfo.version >= VERSION_1_2)
+                ComposeEdgeEffect.isEffectGloballyEnabled = true
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.S)
-    private fun workaroundEdgeEffect(context: Context, layoutNode: Any?) {
+    private fun workaroundEdgeEffect(view: View, stretchRegistration: StretchTracker.ComposeRegistration?, layoutNode: Any?) {
         layoutNode ?: return
 
         workaroundEdgeEffectReflector.reflect {
             try {
                 when {
-                    ComposeInfo.version >= VERSION_1_10 -> { // FIXME 1.10 is not ideal
-                        layoutNode.get<Modifier>("_modifier")?.all {
-                            if (it::class.java == SCROLLABLE_AREA_ELEMENT_CLASS) {
-                                val overscrollEffect = it.get<Any>("overscrollEffect") ?: return@all true
-                                val edgeEffectWrapper = overscrollEffect.get<Any>("edgeEffectWrapper") ?: return@all true
+                    /* MARK Read from the node, the element holds the effect only when the caller passes it (Modifier.verticalScroll(state)
+                     *  does not). The node is ScrollingContainerNode in v1.8 - v1.9 and ScrollableAreaNode since v1.10.
+                     */
+                    ComposeInfo.version >= VERSION_1_8 -> {
+                        var node = layoutNode.get<Any>("nodes")?.get<Any>("head")
 
-                                wrapOverscrollEffects(context, edgeEffectWrapper)
+                        while (node != null) {
+                            val nodeClass = node.javaClass
+
+                            if (nodeClass == SCROLLING_CONTAINER_NODE_CLASS || nodeClass == SCROLLABLE_AREA_NODE_CLASS) {
+                                val overscrollEffect = node.invoke<Any>("getOverscrollEffect")
+
+                                if (overscrollEffect != null && overscrollEffect.javaClass == EDGE_EFFECT_WORKAROUND_OVERSCROLL_EFFECT) {
+                                    val edgeEffectWrapper = overscrollEffect.get<Any>("edgeEffectWrapper")
+                                    val redrawSignal = overscrollEffect.get<MutableState<Unit>>("redrawSignal")
+
+                                    if (edgeEffectWrapper != null)
+                                        wrapOverscrollEffects(view, stretchRegistration, layoutNode, edgeEffectWrapper, redrawSignal)
+                                }
                             }
 
-                            true
+                            node = node.get("child")
                         }
                     }
-                    ComposeInfo.version >= VERSION_1_9 -> { // FIXME 1.9 is not ideal
-                        layoutNode.get<Modifier>("_modifier")?.all {
-                            if (it::class.java == SCROLLING_CONTAINER_ELEMENT_CLASS) {
-                                val overscrollEffect = it.get<Any>("overscrollEffect") ?: return@all true
-                                val edgeEffectWrapper = overscrollEffect.get<Any>("edgeEffectWrapper") ?: return@all true
-
-                                wrapOverscrollEffects(context, edgeEffectWrapper)
-                            }
-
-                            true
-                        }
-                    }
-                    // FIXME 1.8 is not ideal
                     ComposeInfo.version >= VERSION_1_7 -> {
                         layoutNode.get<Modifier>("_modifier")?.all {
                             if (it::class.java == DRAW_STRETCH_OVERSCROLL_MODIFIER) {
                                 val edgeEffectWrapper = it.get<Any>("edgeEffectWrapper") ?: return@all true
 
-                                wrapOverscrollEffects(context, edgeEffectWrapper)
+                                wrapOverscrollEffects(view, stretchRegistration, layoutNode, edgeEffectWrapper)
                             }
 
                             true
@@ -213,13 +221,26 @@ internal open class AndroidComposeViewDescriptor : ViewGroupDescriptor() {
                             if (it::class.java == DRAW_OVERSCROLL_MODIFIER) {
                                 val overscrollEffect = it.get<Any>("overscrollEffect") ?: return@all true
 
-                                wrapOverscrollEffects(context, overscrollEffect)
+                                wrapOverscrollEffects(view, stretchRegistration, layoutNode, overscrollEffect)
                             }
 
                             true
                         }
                     }
+                    /* MARK LazyList holds the effect in its measure policy, Modifier.overscroll in DrawOverscrollModifier like since v1.4.
+                     *  The modifier is searched first, because the measure policy lookup throws for other layouts.
+                     */
                     ComposeInfo.version >= VERSION_1_2 -> {
+                        layoutNode.get<Modifier>("modifier")?.all {
+                            if (it::class.java == DRAW_OVERSCROLL_MODIFIER) {
+                                val overscrollEffect = it.get<Any>("overscrollEffect") ?: return@all true
+
+                                wrapOverscrollEffects(view, stretchRegistration, layoutNode, overscrollEffect)
+                            }
+
+                            true
+                        }
+
                         val overscrollEffect = layoutNode
                             .get<MeasurePolicy>("measurePolicy")
                             ?.get<Any>("\$block")
@@ -227,7 +248,7 @@ internal open class AndroidComposeViewDescriptor : ViewGroupDescriptor() {
                             ?.get<Any>("\$overscrollEffect")
 
                         if (overscrollEffect != null && overscrollEffect::class.java == EDGE_EFFECT_WORKAROUND_OVERSCROLL_EFFECT)
-                            wrapOverscrollEffects(context, overscrollEffect)
+                            wrapOverscrollEffects(view, stretchRegistration, layoutNode, overscrollEffect)
                     }
                 }
 
@@ -251,11 +272,11 @@ internal open class AndroidComposeViewDescriptor : ViewGroupDescriptor() {
 
         if (children != null)
             for (i in children.indices)
-                workaroundEdgeEffect(context, children[i])
+                workaroundEdgeEffect(view, stretchRegistration, children[i])
     }
 
     @RequiresApi(Build.VERSION_CODES.S)
-    private fun wrapOverscrollEffects(context: Context, overscrollEffect: Any) {
+    private fun wrapOverscrollEffects(view: View, stretchRegistration: StretchTracker.ComposeRegistration?, layoutNode: Any, overscrollEffect: Any, redrawSignal: MutableState<Unit>? = null) {
         when {
             ComposeInfo.version >= VERSION_1_7 -> { // This implementation breaks EdgeEffect lazy creation, but there was not found any better solution.
                 val reflector = wrapOverscrollEffectsReflector ?: Reflector(0, 8, 8).also { wrapOverscrollEffectsReflector = it }
@@ -264,8 +285,11 @@ internal open class AndroidComposeViewDescriptor : ViewGroupDescriptor() {
                     val wrapEdgeEffect: (fieldName: String, methodName: String) -> Unit = { fieldName, methodName ->
                         val edgeEffect = overscrollEffect.invoke<EdgeEffect>(methodName)
 
-                        if (edgeEffect != null && edgeEffect !is ComposeEdgeEffect)
-                            overscrollEffect.set(fieldName, ComposeEdgeEffect(context, edgeEffect))
+                        if (edgeEffect != null) {
+                            val composeEdgeEffect = obtainComposeEdgeEffect(view, edgeEffect) { overscrollEffect.set(fieldName, it) }
+                            composeEdgeEffect.redrawSignal = redrawSignal
+                            stretchRegistration?.register(layoutNode, composeEdgeEffect)
+                        }
                     }
 
                     wrapEdgeEffect("leftEffect", "getOrCreateLeftEffect")
@@ -279,23 +303,37 @@ internal open class AndroidComposeViewDescriptor : ViewGroupDescriptor() {
                 }
             }
             ComposeInfo.version >= VERSION_1_2 -> {
-                val reflector = wrapOverscrollEffectsReflector ?: Reflector(4, 4, 0).also { wrapOverscrollEffectsReflector = it }
+                val reflector = wrapOverscrollEffectsReflector ?: Reflector(8, 8, 0).also { wrapOverscrollEffectsReflector = it }
 
                 reflector.reflect {
                     val wrapEdgeEffect: (fieldName: String) -> Unit = {
                         val edgeEffect = overscrollEffect.get<EdgeEffect>(it)
 
-                        if (edgeEffect != null && edgeEffect !is ComposeEdgeEffect)
-                            overscrollEffect.set(it, ComposeEdgeEffect(context, edgeEffect))
+                        if (edgeEffect != null) {
+                            val composeEdgeEffect = obtainComposeEdgeEffect(view, edgeEffect) { wrapper -> overscrollEffect.set(it, wrapper) }
+                            stretchRegistration?.register(layoutNode, composeEdgeEffect)
+                        }
                     }
 
                     wrapEdgeEffect("leftEffect")
                     wrapEdgeEffect("topEffect")
                     wrapEdgeEffect("rightEffect")
                     wrapEdgeEffect("bottomEffect")
+                    wrapEdgeEffect("leftEffectNegation")
+                    wrapEdgeEffect("topEffectNegation")
+                    wrapEdgeEffect("rightEffectNegation")
+                    wrapEdgeEffect("bottomEffectNegation")
                 }
             }
         }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private inline fun obtainComposeEdgeEffect(view: View, edgeEffect: EdgeEffect, replace: (ComposeEdgeEffect) -> Unit): ComposeEdgeEffect {
+        if (edgeEffect is ComposeEdgeEffect)
+            return edgeEffect
+
+        return ComposeEdgeEffect(view.context, edgeEffect).also(replace)
     }
 
     /* MARK Compose is drawing SharedBoundsNode into RecordingCanvas and RenderNode. Because of these classes are final, we are not able to catch
@@ -596,8 +634,8 @@ internal open class AndroidComposeViewDescriptor : ViewGroupDescriptor() {
         val DRAW_OVERSCROLL_MODIFIER = "androidx.compose.foundation.DrawOverscrollModifier".toClass()
         val DRAW_STRETCH_OVERSCROLL_MODIFIER = "androidx.compose.foundation.DrawStretchOverscrollModifier".toClass()
         val MUTABLE_OBJECT_LIST_CLASS = "androidx.collection.MutableObjectList".toClass()
-        val SCROLLING_CONTAINER_ELEMENT_CLASS = "androidx.compose.foundation.ScrollingContainerElement".toClass()
-        val SCROLLABLE_AREA_ELEMENT_CLASS = "androidx.compose.foundation.ScrollableAreaElement".toClass()
+        val SCROLLING_CONTAINER_NODE_CLASS = "androidx.compose.foundation.ScrollingContainerNode".toClass()
+        val SCROLLABLE_AREA_NODE_CLASS = "androidx.compose.foundation.ScrollableAreaNode".toClass()
         val SHARED_BOUNDS_NODE_CLASS = "androidx.compose.animation.SharedBoundsNode".toClass()
     }
 }
