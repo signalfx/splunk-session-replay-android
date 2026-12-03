@@ -65,7 +65,7 @@ internal object Initializer {
 
     @SuppressLint("NewApi")
     fun setup(application: Application) {
-        if (Build.VERSION.SDK_INT <= Constants.MIN_ANDROID_SDK)
+        if (Build.VERSION.SDK_INT < Constants.MIN_ANDROID_SDK)
             return
 
         this.application = application
