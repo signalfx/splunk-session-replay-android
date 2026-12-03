@@ -166,10 +166,12 @@ internal open class AndroidComposeViewDescriptor : ViewGroupDescriptor() {
                 ComposeEdgeEffect.isEffectGloballyEnabled = false
         }
 
-        draw()
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ComposeInfo.version >= VERSION_1_2)
-            ComposeEdgeEffect.isEffectGloballyEnabled = true
+        try {
+            draw()
+        } finally {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && ComposeInfo.version >= VERSION_1_2)
+                ComposeEdgeEffect.isEffectGloballyEnabled = true
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.S)
