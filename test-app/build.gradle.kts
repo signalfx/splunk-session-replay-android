@@ -117,6 +117,12 @@ dependencies {
     debugImplementation(Dependencies.Android.Compose.uiTooling)
     debugImplementation(Dependencies.AndroidDebug.leakCanary)
 
+    constraints {
+        add("debugImplementation", "com.squareup.okio:okio:3.4.0") {
+            because("Fixes CVE-2023-3635 in LeakCanary's transitive Okio dependency")
+        }
+    }
+
     androidTestImplementation(Dependencies.AndroidTest.junit)
     androidTestImplementation(Dependencies.AndroidTest.testRules)
     androidTestImplementation(Dependencies.AndroidTest.mockk)
