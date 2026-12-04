@@ -19,6 +19,7 @@ package com.splunk.android.debugger.window
 import android.app.Activity
 import android.content.Context
 import android.graphics.PixelFormat
+import android.os.Build
 import android.view.Choreographer
 import android.view.Gravity
 import android.view.KeyEvent
@@ -79,6 +80,8 @@ internal class DebugWindow {
     private var screenshotStatsBackup: List<ScreenshotStats>? = null
 
     private var isOpenedBackup = false
+
+    private val wheelBackCallback = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) OverlayBackCallback(::toggleWheelVisibility) else null
 
     var listener: Listener? = null
 
@@ -241,6 +244,7 @@ internal class DebugWindow {
             updateContentPadding(activity)
             windowManager?.addView(viewBinding.root, layoutParams)
             activity.window.callback = ControlsCallback(activity.window?.callback) // FIXME Use WindowCallbackManager
+            updateWheelBackCallback()
 
             choreographer.postFrameCallback(frameCallback)
         }
@@ -263,6 +267,9 @@ internal class DebugWindow {
 
             isOpenedBackup = viewBinding.cover.visibility == View.VISIBLE
         }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+            wheelBackCallback?.unregister()
 
         this.viewBinding = null
         this.windowManager = null
@@ -464,8 +471,23 @@ internal class DebugWindow {
         viewBinding.screenshotDetail.isEnabled = FrameCapturer.frameHolder.getLastScreenshot() != null
 
         updateRecordingStatus()
+        updateWheelBackCallback()
 
         listener?.onWheelVisibilityChanged(viewBinding.root.context, isVisible)
+    }
+
+    private fun updateWheelBackCallback() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU)
+            return
+
+        val wheelBackCallback = wheelBackCallback ?: return
+        val activity = viewBinding?.root?.attachedActivity
+        val isWheelOpened = viewBinding?.cover?.visibility == View.VISIBLE
+
+        if (activity != null && isWheelOpened)
+            wheelBackCallback.register(activity.onBackInvokedDispatcher)
+        else
+            wheelBackCallback.unregister()
     }
 
     private fun toggleRecording(context: Context) {

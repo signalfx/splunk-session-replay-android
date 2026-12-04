@@ -30,7 +30,7 @@ class EmptyActivity : FragmentActivity() {
         setContentView(R.layout.activity_empty)
 
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
-        contentView?.setOnClickListener { onBackPressed() }
+        contentView?.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
 
         BottomSheetDialogFragment().show(supportFragmentManager, "BottomSheetDialogFragment")
     }
