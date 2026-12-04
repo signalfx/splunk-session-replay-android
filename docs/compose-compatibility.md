@@ -38,7 +38,7 @@ python3 tools/emulator_matrix.py                # every AVD
 python3 tools/emulator_matrix.py Android_16     # a single AVD
 ```
 
-The tests are verified on API 22 to 37. API 21 is skipped, `Initializer.setup` returns early for it and the SDK records nothing there at all.
+The tests run on every available AVD from API 21 to 37. Tests of features that do not exist on older Android versions, such as the stretch overscroll effect on API 31+, are skipped there.
 
 ## What is verified
 

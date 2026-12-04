@@ -16,7 +16,6 @@ limitations under the License.
 
 package com.splunk.android.sr.testapp
 
-import android.os.Build
 import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.test.core.app.ActivityScenario
@@ -41,7 +40,6 @@ import com.splunk.android.sr.testapp.ui.compose.VALUE_IN_NOT_SENSITIVE_TEXT_FIEL
 import com.splunk.android.sr.testapp.ui.compose.VALUE_WITH_NOT_SENSITIVE_DECORATION
 import com.splunk.android.sr.testapp.ui.compose.VALUE_WITH_SENSITIVE_DECORATION
 import org.junit.After
-import org.junit.Assume
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,8 +51,6 @@ class TextFieldComposeSensitivityTest {
 
     @Before
     fun setUp() {
-        Assume.assumeTrue(Build.VERSION.SDK_INT > Build.VERSION_CODES.LOLLIPOP)
-
         FrameCapturer.frameHolder.clearWireframeFrames()
     }
 
