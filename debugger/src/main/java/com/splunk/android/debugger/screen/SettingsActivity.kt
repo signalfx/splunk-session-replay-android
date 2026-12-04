@@ -235,7 +235,7 @@ internal class SettingsActivity : Activity() {
 
     private fun closeUntilNextStart(context: Context) {
         listener?.onCloseUntilNextStartClicked(context)
-        onBackPressed()
+        finishAfterTransition()
     }
 
     private fun getViewForMode(mode: FrameCapturer.Mode): RadioButton {
@@ -267,7 +267,7 @@ internal class SettingsActivity : Activity() {
     private val onClickListener = View.OnClickListener {
         when (it.id) {
             viewBinding.exit.id ->
-                onBackPressed()
+                finishAfterTransition()
             viewBinding.screenshotHistoryClear.id ->
                 listener?.onScreenshotHistoryClear(it.context)
             viewBinding.wireframeHistoryClear.id ->
