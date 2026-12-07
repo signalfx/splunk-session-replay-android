@@ -22,12 +22,17 @@ import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.annotation.RequiresApi
 import com.splunk.rum.common.logger.Logger
+import com.splunk.rum.common.utils.extensions.toClass
+import java.lang.ref.WeakReference
+import java.lang.reflect.InvocationHandler
+import java.lang.reflect.Method
+import java.lang.reflect.Proxy
 import java.util.WeakHashMap
 
 internal const val BACK_NAVIGATION_OBSERVER_MIN_API = 36
 
 @RequiresApi(BACK_NAVIGATION_OBSERVER_MIN_API)
-internal class BackNavigationObserver(private val onBackInvoked: () -> Unit) {
+internal class BackNavigationObserver(private val onBackInvoked: (rootView: View) -> Unit) {
 
     private val registrations = WeakHashMap<View, Registration>()
 
@@ -35,7 +40,7 @@ internal class BackNavigationObserver(private val onBackInvoked: () -> Unit) {
         if (registrations.containsKey(rootView))
             return
 
-        val registration = Registration()
+        val registration = Registration(rootView)
         registrations[rootView] = registration
         rootView.addOnAttachStateChangeListener(registration)
 
@@ -49,9 +54,14 @@ internal class BackNavigationObserver(private val onBackInvoked: () -> Unit) {
         registration.unregister()
     }
 
-    private inner class Registration : View.OnAttachStateChangeListener {
+    private inner class Registration(rootView: View) : View.OnAttachStateChangeListener {
 
-        private val callback = OnBackInvokedCallback { onBackInvoked() }
+        private val rootViewReference = WeakReference(rootView)
+
+        private val callback = createCallback {
+            rootViewReference.get()?.let(onBackInvoked)
+        }
+
         private var dispatcher: OnBackInvokedDispatcher? = null
 
         @SuppressLint("WrongConstant")
@@ -85,8 +95,46 @@ internal class BackNavigationObserver(private val onBackInvoked: () -> Unit) {
         }
     }
 
+    private class ObserverInvocationHandler(private val onInvoked: () -> Unit) : InvocationHandler {
+
+        override fun invoke(proxy: Any, method: Method, args: Array<out Any?>?): Any? {
+            return when (method.name) {
+                "onBackInvoked" -> {
+                    onInvoked()
+                    null
+                }
+                "equals" -> proxy === args?.getOrNull(0)
+                "hashCode" -> System.identityHashCode(proxy)
+                "toString" -> "BackNavigationObserver.Callback@" + Integer.toHexString(System.identityHashCode(proxy))
+                else -> null
+            }
+        }
+    }
+
     private companion object {
         const val TAG = "BackNavigationObserver"
         const val PRIORITY_SYSTEM_NAVIGATION_OBSERVER = -2
+
+        const val OBSERVER_CALLBACK_CLASS = "android.window.ObserverOnBackAnimationCallback"
+
+        val observerCallbackClass = OBSERVER_CALLBACK_CLASS.toClass().also {
+            if (it == null)
+                Logger.w(TAG, "$OBSERVER_CALLBACK_CLASS is not available, back navigations handled by the application are not observed")
+        }
+
+        fun createCallback(onInvoked: () -> Unit): OnBackInvokedCallback {
+            return createObserverCallback(onInvoked) ?: OnBackInvokedCallback(onInvoked)
+        }
+
+        private fun createObserverCallback(onInvoked: () -> Unit): OnBackInvokedCallback? {
+            val observerCallbackClass = observerCallbackClass ?: return null
+
+            return try {
+                Proxy.newProxyInstance(observerCallbackClass.classLoader, arrayOf(observerCallbackClass), ObserverInvocationHandler(onInvoked)) as OnBackInvokedCallback
+            } catch (e: RuntimeException) {
+                Logger.w(TAG, "createObserverCallback()", e)
+                null
+            }
+        }
     }
 }

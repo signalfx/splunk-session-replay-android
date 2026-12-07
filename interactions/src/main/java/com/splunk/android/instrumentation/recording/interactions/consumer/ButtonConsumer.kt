@@ -27,6 +27,7 @@ import com.splunk.android.instrumentation.recording.interactions.model.Interacti
 import com.splunk.android.instrumentation.recording.interactions.util.BACK_NAVIGATION_OBSERVER_MIN_API
 import com.splunk.android.instrumentation.recording.interactions.util.BackNavigationObserver
 import com.splunk.android.instrumentation.recording.interactions.util.InteractionIdProvider
+import java.lang.ref.WeakReference
 
 internal class ButtonConsumer(listener: OnInteractionListener) : EventConsumer(listener) {
 
@@ -34,6 +35,7 @@ internal class ButtonConsumer(listener: OnInteractionListener) : EventConsumer(l
 
     private var lastBackSource: BackSource? = null
     private var lastBackUptime = 0L
+    private var lastBackRootView: WeakReference<View>? = null
 
     override fun onRootViewAdded(rootView: View) {
         if (Build.VERSION.SDK_INT >= BACK_NAVIGATION_OBSERVER_MIN_API)
@@ -51,7 +53,7 @@ internal class ButtonConsumer(listener: OnInteractionListener) : EventConsumer(l
 
         when (event.keyCode) {
             KeyEvent.KEYCODE_BACK ->
-                onBack(BackSource.KEY_EVENT)
+                onBack(rootView, BackSource.KEY_EVENT)
             KeyEvent.KEYCODE_VOLUME_DOWN ->
                 onPhoneButton(Name.VOLUME_DOWN)
             KeyEvent.KEYCODE_VOLUME_UP ->
@@ -59,21 +61,23 @@ internal class ButtonConsumer(listener: OnInteractionListener) : EventConsumer(l
         }
     }
 
-    private fun onBackNavigation() {
-        onBack(BackSource.BACK_NAVIGATION_OBSERVER)
+    private fun onBackNavigation(rootView: View) {
+        onBack(rootView, BackSource.BACK_NAVIGATION_OBSERVER)
     }
 
-    private fun onBack(source: BackSource) {
+    private fun onBack(rootView: View, source: BackSource) {
         val uptime = SystemClock.uptimeMillis()
         val lastBackSource = lastBackSource
 
-        if (lastBackSource != null && lastBackSource != source && uptime - lastBackUptime < BACK_DEDUPLICATION_WINDOW_MS) {
+        if (lastBackSource != null && lastBackSource != source && lastBackRootView?.get() === rootView && uptime - lastBackUptime < BACK_DEDUPLICATION_WINDOW_MS) {
             this.lastBackSource = null
+            lastBackRootView = null
             return
         }
 
         this.lastBackSource = source
         lastBackUptime = uptime
+        lastBackRootView = WeakReference(rootView)
 
         onPhoneButton(Name.BACK)
     }
