@@ -47,15 +47,10 @@ class LeakActivity : AppCompatActivity() {
         }
     }
 
-    override fun onBackPressed() {
-        Log.d(TAG, "onBackPressed() $this")
-        super.onBackPressed()
-    }
-
     @Composable
     private fun Content() {
         BackHandler {
-            Log.d(TAG, "BackHandler.onBack() $this")
+            Log.d(TAG, "onBackPressed() $this")
             finishAfterTransition()
         }
 
