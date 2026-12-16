@@ -50,6 +50,39 @@ internal class ClosedDataChunkHandler(
         }
     }
 
+    /**
+     * Adds a tag to the stored data chunks without one, see
+     * [com.splunk.android.instrumentation.recording.core.api.SessionReplay.tagStoredData]. A data chunk that cannot be
+     * read is skipped, because it is deleted instead of delivered, see [processClosedDataChunk]. A data chunk that was
+     * delivered and deleted meanwhile needs no tag.
+     */
+    fun tagDataChunks(tagFor: (startTimestamp: Long) -> String?): Boolean {
+        var isComplete = true
+
+        storage.getDataChunks().forEach { storedDataChunk ->
+            val dataChunkId = storedDataChunk.fileName
+            val json = storage.readDataChunk(dataChunkId)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { runCatching { it.toJSONObject() }.getOrNull() }
+                ?: return@forEach
+            val dataChunk = runCatching { DataChunk.fromJSONObject(json) }.getOrNull() ?: return@forEach
+            if (dataChunk.tag != null) return@forEach
+
+            val isTagged = runCatching {
+                val tag = tagFor(dataChunk.timeStart) ?: return@runCatching true
+                storage.replaceDataChunk(dataChunkId, json.put("tag", tag).toString()) ||
+                    storage.readDataChunk(dataChunkId) == null
+            }.getOrDefault(false)
+
+            if (!isTagged) {
+                Logger.d(TAG, "tagDataChunks(): failed to tag dataChunkId = $dataChunkId")
+                isComplete = false
+            }
+        }
+
+        return isComplete
+    }
+
     private fun renderVideo(data: RenderingData) {
         Logger.d(TAG, "renderVideo(): called with: data = $data")
         encoderQueue.scheduleRendering(data)

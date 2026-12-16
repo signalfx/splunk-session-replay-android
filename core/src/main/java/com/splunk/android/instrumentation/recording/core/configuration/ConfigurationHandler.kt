@@ -54,6 +54,9 @@ internal class ConfigurationHandler(
             field = value
         }
 
+    @Volatile
+    override var tag: String? = null
+
     override fun recordingState(): RecordingState {
         var isStorageFull = storage.isStorageFull
 

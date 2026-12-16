@@ -26,6 +26,8 @@ internal interface ISessionReplayStorage {
 
     fun writeDataChunk(dataChunkId: String, dataChunkJson: String): Boolean
     fun readDataChunk(dataChunkId: String): String?
+
+    fun replaceDataChunk(dataChunkId: String, dataChunkJson: String): Boolean
     fun deleteDataChunk(dataChunkId: String): Boolean
 
     fun getDataChunks(): List<StoredDataChunk>

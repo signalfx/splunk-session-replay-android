@@ -169,6 +169,13 @@ internal class ScreenCapturer(
         if (recordingShouldRun.get() && activeDataChunkInstance == null) setupNewDataChunk()
     }
 
+    override fun processStoredData() {
+        closedDataChunkHandler.processClosedDataChunks(Initializer.setupTimestamp)
+    }
+
+    override fun tagStoredData(tagFor: (startTimestamp: Long) -> String?): Boolean =
+        closedDataChunkHandler.tagDataChunks(tagFor)
+
     /**
      * Called on every new activity/irregular setup/start recording.
      */
@@ -222,7 +229,8 @@ internal class ScreenCapturer(
                     startTimestamp = System.currentTimeMillis(),
                     bitrate = configurationHandler.recordingQuality.toBitRate(),
                     frameRate = configurationHandler.frameRate,
-                    renderingDataSources = configurationHandler.renderingMode.toRenderingDataOption()
+                    renderingDataSources = configurationHandler.renderingMode.toRenderingDataOption(),
+                    tag = configurationHandler.tag
                 )
             }
 
@@ -261,6 +269,7 @@ internal class ScreenCapturer(
             bitrate = configurationHandler.recordingQuality.toBitRate(),
             frameRate = configurationHandler.frameRate,
             renderingDataSources = configurationHandler.renderingMode.toRenderingDataOption(),
+            tag = configurationHandler.tag
         )
         val frames = getFrames(ArrayList(currentFrames), dataChunk.id)
         currentFrames.clear()

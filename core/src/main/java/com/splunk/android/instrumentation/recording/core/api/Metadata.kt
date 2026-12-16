@@ -22,7 +22,13 @@ import org.json.JSONObject
 data class Metadata(
     val startUnixMs: Long,
     val endUnixMs: Long,
-    val userActivity: List<Long>?
+    val userActivity: List<Long>?,
+
+    /**
+     * [SessionReplay.tag] at the time the data started to be recorded, or null if no tag was set. Data recorded by a
+     * version without tags has no tag until [SessionReplay.tagStoredData] adds one. It is not part of [toJSONObject].
+     */
+    val tag: String? = null
 ) {
 
     fun toJSONObject(): JSONObject {

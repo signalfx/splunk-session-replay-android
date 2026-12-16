@@ -41,4 +41,8 @@ dependencies {
     compileOnly(Dependencies.Android.annotation)
     compileOnly(Dependencies.Android.appcompat)
     compileOnly(Dependencies.Android.material)
+
+    testImplementation(Dependencies.Test.junit)
+    testImplementation(Dependencies.Test.robolectric)
+    testImplementation(Dependencies.Android.Compose.ui)
 }

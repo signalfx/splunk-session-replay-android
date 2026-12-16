@@ -78,6 +78,12 @@ internal class SessionReplayStorage(
     private val preferencesFile = File(sessionRecordingVersionDir, "preferences/preferences.dat")
     private val dataChunksDir = File(sessionRecordingVersionDir, "dataChunks")
 
+    /**
+     * Keeps [replaceDataChunk] and [deleteDataChunk] from running at the same time. Writing a file creates its
+     * directory, so a data chunk deleted during [replaceDataChunk] would otherwise be stored again.
+     */
+    private val dataChunkLock = Any()
+
     init {
         preferences = Preferences(FileSimplePermanentCache(preferencesFile, preferencesFileManager))
 
@@ -108,8 +114,6 @@ internal class SessionReplayStorage(
             return isFull
         }
 
-    //region Data Chunk
-
     override fun writeDataChunk(dataChunkId: String, dataChunkJson: String): Boolean {
         val dataChunkFile: File = dataChunkFile(dataChunkId)
         val success = encryptedStorage.writeText(dataChunkFile, dataChunkJson)
@@ -126,17 +130,39 @@ internal class SessionReplayStorage(
         return dataChunk
     }
 
-    override fun deleteDataChunk(dataChunkId: String): Boolean {
-        val dataChunkDir: File = dataChunkDir(dataChunkId)
-        val success = dataChunkDir.deleteRecursively()
-        Logger.d(TAG, "deleteDataChunk(): dataChunkId = $dataChunkId, success = $success")
+    override fun replaceDataChunk(dataChunkId: String, dataChunkJson: String): Boolean {
+        val dataChunkDir = dataChunkDir(dataChunkId)
+        val dataChunkFile = dataChunkFile(dataChunkId)
+
+        val success = synchronized(dataChunkLock) {
+            if (!dataChunkFile.exists())
+                return false
+
+            val modified = dataChunkDir.lastModified()
+            val tempFile = File(dataChunkDir, "${dataChunkFile.name}.tmp")
+            val isReplaced = encryptedStorage.writeText(tempFile, dataChunkJson) &&
+                encryptedStorage.readText(tempFile) == dataChunkJson &&
+                tempFile.renameTo(dataChunkFile)
+
+            if (!isReplaced)
+                tempFile.delete()
+
+            dataChunkDir.setLastModified(modified)
+            isReplaced
+        }
+
+        Logger.d(TAG, "replaceDataChunk(): dataChunkId = $dataChunkId, success = $success")
 
         return success
     }
 
-    //endregion
+    override fun deleteDataChunk(dataChunkId: String): Boolean {
+        val dataChunkDir: File = dataChunkDir(dataChunkId)
+        val success = synchronized(dataChunkLock) { dataChunkDir.deleteRecursively() }
+        Logger.d(TAG, "deleteDataChunk(): dataChunkId = $dataChunkId, success = $success")
 
-    //region Session
+        return success
+    }
 
     override fun hasData(dataChunkId: String): Boolean {
         return dataChunkDir(dataChunkId).listFiles()?.isNotEmpty() ?: false
@@ -150,8 +176,6 @@ internal class SessionReplayStorage(
     override fun findOldestDataChunkId(): String? {
         return dataChunksDir.oldestChildDir()?.name
     }
-
-    //region Wireframe
 
     override fun writeWireframe(dataChunkId: String, wireframe: ByteArray): Boolean {
         val wireframeFile: File = wireframeFile(dataChunkId)
@@ -177,17 +201,9 @@ internal class SessionReplayStorage(
         return bytes
     }
 
-    //endregion
-
-    //region Session video images
-
     override fun getVideoImageDir(dataChunkId: String): File {
         return videoImageDir(dataChunkId)
     }
-
-    //endregion
-
-    //region Video configuration
 
     override fun writeVideoConfig(dataChunkId: String, config: String): Boolean {
         val videoConfigurationFile: File = videoConfigFile(dataChunkId)
@@ -204,10 +220,6 @@ internal class SessionReplayStorage(
 
         return videoConfig
     }
-
-    //endregion
-
-    //region Video frames
 
     /*TODO encrypt when there is time to come up with solution for decrypting - code below
      * videoImageFile.createNewFileOnPath()
@@ -259,10 +271,6 @@ internal class SessionReplayStorage(
         return success
     }
 
-    //endregion
-
-    //region Video file
-
     override fun createVideoFile(dataChunkId: String): File {
         return getVideoFile(dataChunkId).createNewFileOnPath()
     }
@@ -278,8 +286,6 @@ internal class SessionReplayStorage(
 
         return isAvailable
     }
-
-    //endregion
 
     fun cleanUpStorage(): Boolean {
         val files = ArrayList<File>()

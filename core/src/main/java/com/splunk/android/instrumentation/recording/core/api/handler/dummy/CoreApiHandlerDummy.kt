@@ -26,6 +26,8 @@ internal class CoreApiHandlerDummy : CoreApiHandler {
 
     override var recordingMask: RecordingMask? = null
 
+    override var tag: String? = null
+
     override fun start() {}
 
     override fun stop() {}
@@ -33,4 +35,8 @@ internal class CoreApiHandlerDummy : CoreApiHandler {
     override fun newDataChunk() {}
 
     override fun reset() {}
+
+    override fun processStoredData() {}
+
+    override fun tagStoredData(tagFor: (startUnixMs: Long) -> String?): Boolean = true
 }

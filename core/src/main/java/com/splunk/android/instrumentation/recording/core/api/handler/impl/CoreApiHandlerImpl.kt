@@ -20,13 +20,21 @@ import com.splunk.android.instrumentation.recording.core.Core
 import com.splunk.android.instrumentation.recording.core.api.DataListener
 import com.splunk.android.instrumentation.recording.core.api.RecordingMask
 import com.splunk.android.instrumentation.recording.core.api.handler.CoreApiHandler
+import com.splunk.android.instrumentation.recording.core.configuration.IConfigurationHandler
 
 internal class CoreApiHandlerImpl(
     private val core: Core,
+    private val configurationHandler: IConfigurationHandler,
 ) : CoreApiHandler {
     override val dataListeners: MutableCollection<DataListener> = HashSet()
 
     override var recordingMask: RecordingMask? = null
+
+    override var tag: String?
+        get() = configurationHandler.tag
+        set(value) {
+            configurationHandler.tag = value
+        }
 
     override fun start() {
         core.start()
@@ -43,4 +51,10 @@ internal class CoreApiHandlerImpl(
     override fun reset() {
         core.reset()
     }
+
+    override fun processStoredData() {
+        core.processStoredData()
+    }
+
+    override fun tagStoredData(tagFor: (startUnixMs: Long) -> String?): Boolean = core.tagStoredData(tagFor)
 }

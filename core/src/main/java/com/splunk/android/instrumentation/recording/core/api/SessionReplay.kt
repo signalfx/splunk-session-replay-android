@@ -69,6 +69,16 @@ class SessionReplay internal constructor(
         }
 
     /**
+     * Assigned to every data chunk created from now on and returned with its data in [Metadata.tag]. A chunk keeps the
+     * tag it was created with, even when the tag changes before the chunk is closed.
+     */
+    var tag: String?
+        get() = coreApi.tag
+        set(value) {
+            coreApi.tag = value
+        }
+
+    /**
      * Starts recording of a user activity.
      */
     fun start() {
@@ -95,4 +105,22 @@ class SessionReplay internal constructor(
     fun reset() {
         coreApi.reset()
     }
+
+    /**
+     * Delivers the data stored by earlier app runs to [dataListeners], also when not recording. Otherwise it is
+     * delivered only once a recording starts. Delivered data is deleted, so add the [dataListeners] first.
+     */
+    fun processStoredData() {
+        coreApi.processStoredData()
+    }
+
+    /**
+     * Adds a tag to the stored data without one, such as data recorded by a version without tags. [tagFor] gets the
+     * start of the data, see [Metadata.startUnixMs], and returns its tag, or null to leave the data without one. Data
+     * delivered while this runs can still come without a tag. It reads and writes the storage, so do not call it on
+     * the main thread.
+     *
+     * @return false if some data could not be tagged, in which case it can be called again later.
+     */
+    fun tagStoredData(tagFor: (startUnixMs: Long) -> String?): Boolean = coreApi.tagStoredData(tagFor)
 }
