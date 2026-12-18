@@ -225,6 +225,73 @@ class StoredDataTest {
         }
     }
 
+    @Test
+    fun `getDataChunks does not see the temporary modification time of a data chunk being replaced`() {
+        val dataChunk = storeDataChunk(tag = null)
+        val modified = System.currentTimeMillis() - 60_000
+        assertTrue(dataChunkDir(dataChunk.id).setLastModified(modified))
+        val executor = Executors.newSingleThreadExecutor()
+
+        try {
+            val replace = executor.submit {
+                repeat(1000) { check(storage.replaceDataChunk(dataChunk.id, "{}")) }
+            }
+            var reads = 0
+            val otherTimes = mutableListOf<Long>()
+            while (!replace.isDone) {
+                reads++
+                val seen = storage.getDataChunks().single().modified
+                if (seen != modified) otherTimes += seen
+            }
+            replace.get(5, TimeUnit.SECONDS)
+
+            assertTrue(
+                "${otherTimes.size} of $reads reads saw ${otherTimes.distinct().take(3)} instead of $modified",
+                otherTimes.isEmpty()
+            )
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    @Test
+    fun `stored data tagged while processStoredData runs is delivered`() {
+        val executor = Executors.newSingleThreadExecutor()
+
+        try {
+            repeat(20) { attempt ->
+                delivered.clear()
+                val setupTimestamp = System.currentTimeMillis()
+                val dataChunks = List(20) { storeDataChunk(tag = null) }
+                dataChunks.forEach { assertTrue(dataChunkDir(it.id).setLastModified(setupTimestamp - 60_000)) }
+                val handler = ClosedDataChunkHandler(storage, encoderQueue, exporter)
+                val taggingStarted = CountDownLatch(1)
+
+                val tagging = executor.submit<Boolean> {
+                    handler.tagDataChunks {
+                        taggingStarted.countDown()
+                        "migrated"
+                    }
+                }
+                assertTrue(taggingStarted.await(5, TimeUnit.SECONDS))
+                handler.processClosedDataChunks(setupTimestamp)
+                tagging.get(5, TimeUnit.SECONDS)
+                runCatching { awaitUntil(timeoutMs = 2_000) { delivered.size == dataChunks.size } }
+
+                assertEquals(
+                    "delivered data chunks, attempt $attempt, left stored: ${storage.getDataChunks()}",
+                    dataChunks.size,
+                    delivered.size
+                )
+            }
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    private fun dataChunkDir(dataChunkId: String): File =
+        File(storage.rootDirPath).walkTopDown().single { it.isDirectory && it.name == dataChunkId }
+
     private fun storedTag(dataChunkId: String): String? =
         DataChunk.fromJSONObject(JSONObject(requireNotNull(storage.readDataChunk(dataChunkId)))).tag
 

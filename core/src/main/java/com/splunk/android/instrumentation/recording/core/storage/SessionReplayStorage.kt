@@ -80,7 +80,8 @@ internal class SessionReplayStorage(
 
     /**
      * Keeps [replaceDataChunk] and [deleteDataChunk] from running at the same time. Writing a file creates its
-     * directory, so a data chunk deleted during [replaceDataChunk] would otherwise be stored again.
+     * directory, so a data chunk deleted during [replaceDataChunk] would otherwise be stored again. Also keeps
+     * [getDataChunks] from reading the modification time that [replaceDataChunk] changes only until it is done.
      */
     private val dataChunkLock = Any()
 
@@ -169,7 +170,9 @@ internal class SessionReplayStorage(
     }
 
     override fun getDataChunks(): List<StoredDataChunk> {
-        val ids = dataChunksDir.listFiles()?.map { StoredDataChunk(fileName = it.name, modified = it.lastModified()) } ?: emptyList()
+        val ids = synchronized(dataChunkLock) {
+            dataChunksDir.listFiles()?.map { StoredDataChunk(fileName = it.name, modified = it.lastModified()) }
+        } ?: emptyList()
         return ids
     }
 
