@@ -80,7 +80,8 @@ internal class DataChunkExporter(
                 metadata = Metadata(
                     startUnixMs = dataChunk.timeStart,
                     endUnixMs = dataChunk.timeEnd,
-                    userActivity = dataChunk.userActivity
+                    userActivity = dataChunk.userActivity,
+                    tag = dataChunk.tag
                 )
             )
         }

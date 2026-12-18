@@ -28,6 +28,8 @@ internal interface IConfigurationHandler {
     var renderingMode: RenderingMode
     var frameRate: Int
     var recordingQuality: RecordingQuality
+
+    var tag: String?
 }
 
 internal interface Listener {

@@ -25,6 +25,8 @@ internal interface CoreApiHandler {
 
     var recordingMask: RecordingMask?
 
+    var tag: String?
+
     fun start()
 
     fun stop()
@@ -32,4 +34,8 @@ internal interface CoreApiHandler {
     fun newDataChunk()
 
     fun reset()
+
+    fun processStoredData()
+
+    fun tagStoredData(tagFor: (startUnixMs: Long) -> String?): Boolean
 }

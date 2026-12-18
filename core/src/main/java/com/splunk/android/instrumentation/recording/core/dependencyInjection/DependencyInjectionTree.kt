@@ -109,7 +109,7 @@ internal object DependencyInjectionTree {
 
     val crashHandler: CrashHandler by lazy { CrashHandler(lifecycleHandler = lifecycleHandler) }
 
-    val coreApiHandler: CoreApiHandler by lazy { CoreApiHandlerImpl(core = core) }
+    val coreApiHandler: CoreApiHandler by lazy { CoreApiHandlerImpl(core = core, configurationHandler = configurationHandler) }
     val preferencesApiHandler: PreferencesApiHandler by lazy { PreferencesApiHandlerImpl(configurationHandler = configurationHandler) }
     val sensitivityApiHandler: SensitivityApiHandler by lazy { SensitivityApiHandlerImpl(sensitivityHandler = sensitivityHandler) }
     val stateApiHandler: StateApiHandler by lazy { StateApiHandlerImpl(configurationHandler = configurationHandler, core = core) }

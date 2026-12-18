@@ -108,6 +108,16 @@ internal class Core(
         startedAtLeastOnce.set(false)
     }
 
+    fun processStoredData() {
+        if (isBelowAndroidSDKMinVersion())
+            return
+
+        screenCapturer.processStoredData()
+    }
+
+    fun tagStoredData(tagFor: (startTimestamp: Long) -> String?): Boolean =
+        isBelowAndroidSDKMinVersion() || screenCapturer.tagStoredData(tagFor)
+
     private fun isBelowAndroidSDKMinVersion(): Boolean {
         val currentAndroidSdk = metadataHandler.androidSdk()
         return currentAndroidSdk < Constants.MIN_ANDROID_SDK

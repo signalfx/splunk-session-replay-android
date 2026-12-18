@@ -46,7 +46,9 @@ internal class DataChunk private constructor(
     val bitrate: Long = 0L,
     val frameRate: Int = 0,
 
-    val scheme: String = "1.0.0"
+    val scheme: String = "1.0.0",
+
+    val tag: String? = null
 ) {
 
     fun close(closingTimestamp: Long) {
@@ -73,14 +75,16 @@ internal class DataChunk private constructor(
             startTimestamp: Long,
             bitrate: Long,
             frameRate: Int,
-            renderingDataSources: List<RenderingDataSource>
+            renderingDataSources: List<RenderingDataSource>,
+            tag: String?
         ): DataChunk {
             return DataChunk(
                 id = NanoId.generate(),
                 timeStart = startTimestamp,
                 bitrate = bitrate,
                 frameRate = frameRate,
-                renderingDataSources = renderingDataSources
+                renderingDataSources = renderingDataSources,
+                tag = tag
             )
         }
 
@@ -97,7 +101,8 @@ internal class DataChunk private constructor(
             videoHeight = json.getInt("videoHeight"),
             bitrate = json.getLong("bitrate"),
             frameRate = json.getInt("frameRate"),
-            scheme = json.getString("scheme")
+            scheme = json.getString("scheme"),
+            tag = if (json.isNull("tag")) null else json.getString("tag")
         )
     }
 
@@ -115,5 +120,6 @@ internal class DataChunk private constructor(
             .put("userActivity", JSONArray(userActivity))
             .put("renderingDataSources", renderingDataSources.toJSONArray { array, item -> array.put(item.code) })
             .put("scheme", scheme)
+            .put("tag", tag)
     }
 }

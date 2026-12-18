@@ -23,4 +23,7 @@ internal interface IScreenCapturer : HandlesLifecycle {
     fun stop()
 
     fun newDataChunk()
+
+    fun processStoredData()
+    fun tagStoredData(tagFor: (startTimestamp: Long) -> String?): Boolean
 }
